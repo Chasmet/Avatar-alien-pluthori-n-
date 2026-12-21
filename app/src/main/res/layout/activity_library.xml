@@ -6,9 +6,15 @@
         android:paddingTop="10dp" android:paddingBottom="10dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:gravity="center_vertical">
-            <TextView android:id="@+id/title" style="@style/StudioTitle"
-                android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-                android:text="Personnages"/>
+            <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:orientation="vertical">
+                <TextView android:id="@+id/title" style="@style/StudioTitle"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:text="Personnages"/>
+                <TextView android:id="@+id/sceneSummary" style="@style/StudioHint"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:accessibilityLiveRegion="polite" android:visibility="gone"/>
+            </LinearLayout>
             <Button android:id="@+id/libraryClose" style="@style/StudioButton"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minHeight="48dp" android:text="Retour"/>
@@ -17,6 +23,9 @@
             android:orientation="horizontal" android:gravity="center_vertical"
             android:layout_marginTop="8dp" android:layout_marginBottom="10dp"
             android:padding="8dp" android:background="@drawable/studio_card">
+            <ImageView android:id="@+id/activeScenePreview" android:layout_width="44dp"
+                android:layout_height="48dp" android:layout_marginEnd="6dp" android:scaleType="centerCrop"
+                android:visibility="gone" android:importantForAccessibility="no"/>
             <LinearLayout android:layout_width="0dp" android:layout_weight="1"
                 android:layout_height="wrap_content" android:orientation="vertical"
                 android:paddingStart="4dp" android:paddingEnd="6dp">
@@ -29,7 +38,17 @@
             <Button android:id="@+id/toggleAvatar3D" style="@style/StudioButton"
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minHeight="48dp" android:visibility="gone" android:text="Passer en 3D"/>
+            <Button android:id="@+id/findScene" style="@style/StudioButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:visibility="gone" android:text="Repérer"
+                android:contentDescription="Retrouver le décor actif dans la galerie"/>
         </LinearLayout>
+        <HorizontalScrollView android:id="@+id/sceneCategories" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginBottom="10dp"
+            android:scrollbars="none" android:visibility="gone">
+            <LinearLayout android:id="@+id/sceneFilters" android:layout_width="wrap_content"
+                android:layout_height="wrap_content" android:orientation="horizontal"/>
+        </HorizontalScrollView>
         <GridView android:id="@+id/gallery" android:layout_width="match_parent" android:layout_height="0dp"
             android:layout_weight="1" android:numColumns="auto_fit" android:columnWidth="134dp"
             android:stretchMode="columnWidth" android:horizontalSpacing="10dp" android:verticalSpacing="10dp"
@@ -45,6 +64,10 @@
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
                 android:layout_marginStart="6dp" android:minHeight="50dp" android:textSize="14sp"
                 android:padding="5dp" android:text="+ Image" android:contentDescription="Importer une image"/>
+            <Button android:id="@+id/personalScene" style="@style/StudioButton"
+                android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
+                android:layout_marginStart="6dp" android:minHeight="50dp" android:visibility="gone"
+                android:text="Mon décor" android:contentDescription="Afficher mon décor personnel"/>
             <Button android:id="@+id/chooseGlb" style="@style/StudioButton"
                 android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="match_parent"
                 android:layout_marginStart="6dp" android:minHeight="50dp" android:textSize="14sp"

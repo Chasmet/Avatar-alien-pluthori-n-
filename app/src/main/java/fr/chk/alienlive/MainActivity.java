@@ -30,7 +30,7 @@ public final class MainActivity extends Activity {
     private View controls,header;
     private boolean animateLips=true;
     private volatile FaceCalibration activeCalibration;
-    private boolean full=false;
+    private boolean full=false,sceneryOnly;
     private TextView status,faceDiagnostics,audioStatus;
     private ProgressBar outputMeter;
     private long lastSignal;
@@ -71,9 +71,9 @@ public final class MainActivity extends Activity {
                 float rms=voice.getOutputLevel();
                 int db=Math.round(20f*(float)Math.log10(Math.max(.001f,rms)));
                 outputMeter.setProgress(60+db);
-                if(db>-55)lastSignal=now;
-                String msg=now-lastSignal>=2200?"Aucun signal · vérifie le micro":
-                    db<=-55?"Parle pour tester la sortie":"Voix transformée   "+db+" dBFS";
+                if(voice.getSpokenLevel()>.003f)lastSignal=now;
+                String msg=now-lastSignal>=2200?"Parle ou vérifie le micro":
+                    db<=-55?"Parle pour tester la sortie":voice.voiceName()+"   "+db+" dBFS";
                 if(!msg.contentEquals(audioStatus.getText()))audioStatus.setText(msg);
             }
             int value=Math.round(motion.open*100f);
@@ -132,6 +132,14 @@ public final class MainActivity extends Activity {
         faceDiagnostics=findViewById(R.id.faceDiagnostics);
         characterName=findViewById(R.id.characterName);
         sceneName=findViewById(R.id.sceneName);
+        sceneName.setOnClickListener(v->{
+            sceneryOnly=true;
+            model3D.setVisibility(View.GONE);
+            stage.set3DMode(true);
+            setLive(true);
+            Toast.makeText(this,"Décor seul · touche l’écran pour revenir",Toast.LENGTH_SHORT).show();
+        });
+        stage.setOnClickListener(v->{if(sceneryOnly)setLive(false);});
         renderMode=findViewById(R.id.renderMode);
         lipValue=findViewById(R.id.lipValue);
         lipMeter=findViewById(R.id.lipMeter);
@@ -283,8 +291,8 @@ public final class MainActivity extends Activity {
             }
         }
         previous3DWanted=wanted;
-        model3D.setVisibility(wanted?View.VISIBLE:View.GONE);
-        stage.set3DMode(wanted&&model3DReady);
+        model3D.setVisibility(wanted&&!sceneryOnly?View.VISIBLE:View.GONE);
+        stage.set3DMode(sceneryOnly||(wanted&&model3DReady));
         renderMode.setText(wanted&&model3DReady?(importedWanted?
             (activeCalibration!=null&&activeCalibration.hasRig()?"GLB · VISAGE":"MODÈLE GLB"):"MODÈLE 3D"):"PORTRAIT 2D");
         characterName.setText(stage.characterName());
@@ -337,6 +345,7 @@ public final class MainActivity extends Activity {
             }
             return;
         }
+        voice.setAmbience(AlienData.prefs(this).getInt("voiceAmbience",52)/100f);
         voice.setPreset(AlienData.prefs(this).getInt("voicePreset",0));
         voice.setDepth(AlienData.prefs(this).getInt("voiceDepth",75)/100f);
         voice.setMix(AlienData.prefs(this).getInt("voiceMix",85)/100f);
@@ -351,6 +360,11 @@ public final class MainActivity extends Activity {
     }
     private void setLive(boolean enabled){
         full=enabled;
+        if(!enabled&&sceneryOnly){
+            sceneryOnly=false;
+            model3D.setVisibility(previous3DWanted?View.VISIBLE:View.GONE);
+            stage.set3DMode(previous3DWanted&&model3DReady);
+        }
 
         controls.setVisibility(enabled?View.GONE:View.VISIBLE);
         header.setVisibility(enabled?View.GONE:View.VISIBLE);

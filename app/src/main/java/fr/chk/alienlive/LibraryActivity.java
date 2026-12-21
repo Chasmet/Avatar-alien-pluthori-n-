@@ -24,6 +24,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -41,6 +42,15 @@ import java.util.concurrent.Executors;
 public final class LibraryActivity extends Activity {
     private static final int REQUEST_PICK=600,REQUEST_GLB=601;
     private static final String ACTIVE_GLB="activeCustomGlbId";
+    private static final String FILTER_KEY="sceneFilter";
+    private static final String[] FILTERS={"Tout","Vaisseaux","Espace","Nature","Océans","Cités","Classiques"};
+    // Un filtre ne modifie que l'ordre affiché. Les identifiants sont ceux des préférences.
+    private static final int[][] GROUPS={
+        null, {11,18,19,35,36,37}, {12,13,26,27,28,40}, {14,15,20,21,22,23,32,33,39},
+        {16,25,34,38}, {17,24,29,30,31}, {0,1,2,3,4,5,6,7,8,9,10}
+    };
+    private int filter;
+    private ImageView activePreview;
     private boolean scene;
     private GridView grid;
     private int selected,custom;
@@ -71,6 +81,8 @@ public final class LibraryActivity extends Activity {
         Button importButton=findViewById(R.id.importAsset);
         if(scene){
             importButton.setText("Importer un décor");
+            importButton.setContentDescription("Importer une image comme décor personnel");
+            setupSceneFilters(state);
             importButton.setBackgroundResource(R.drawable.studio_primary);
             importButton.setTextColor(color(R.color.studio_bg));
             ((LinearLayout.LayoutParams)importButton.getLayoutParams()).setMarginStart(0);
@@ -86,11 +98,15 @@ public final class LibraryActivity extends Activity {
         }
         grid=findViewById(R.id.gallery);
         grid.setAdapter(new BaseAdapter(){
-            @Override public int getCount(){return models.size()+names.length;}
+            @Override public int getCount(){return scene&&filter!=0?GROUPS[filter].length:models.size()+names.length;}
             @Override public Object getItem(int pos){
                 return pos<models.size()?models.get(pos):names[presetIndex(pos)];
             }
-            @Override public long getItemId(int pos){return pos;}
+            @Override public long getItemId(int pos){
+                if(pos<0||pos>=getCount())return android.widget.AdapterView.INVALID_ROW_ID;
+                return scene?presetIndex(pos):pos;
+            }
+            @Override public boolean hasStableIds(){return scene;}
             @Override public View getView(int pos,View view,ViewGroup parent){
                 Tile tile=view instanceof Tile?(Tile)view:new Tile();
                 tile.bind(pos);
@@ -116,14 +132,83 @@ public final class LibraryActivity extends Activity {
         if(job!=null)attachImport();
     }
 
-    /** Nouvelles scènes en tête, sans renuméroter le décor mémorisé ou personnel. */
+    private void setupSceneFilters(Bundle state){
+        HorizontalScrollView bar=findViewById(R.id.sceneCategories);
+        bar.setVisibility(View.VISIBLE);
+        LinearLayout row=findViewById(R.id.sceneFilters);
+        for(int i=0;i<FILTERS.length;i++){
+            int choice=i;
+            Button button=new Button(this,null,0,R.style.StudioButton);
+            button.setText(FILTERS[i]);
+            button.setPadding(dp(15),dp(6),dp(15),dp(6));
+            button.setOnClickListener(v->showGroup(choice,0));
+            LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(-2,-2);
+            if(i>0)size.setMarginStart(dp(6));
+            row.addView(button,size);
+        }
+        filter=state==null?0:state.getInt(FILTER_KEY,0);
+        if(filter<0||filter>=FILTERS.length)filter=0;
+        markFilter();
+        activePreview=findViewById(R.id.activeScenePreview);
+        activePreview.setBackground(shape(color(R.color.studio_bg),9));
+        activePreview.setClipToOutline(true);
+        Button locate=findViewById(R.id.findScene);
+        locate.setVisibility(View.VISIBLE);
+        locate.setOnClickListener(v->showGroup(0,(selected+names.length-AlienData.FIRST_LIVE)%names.length));
+        if(imageFile.isFile()){
+            Button personal=findViewById(R.id.personalScene);
+            personal.setVisibility(View.VISIBLE);
+            personal.setOnClickListener(v->{
+                if(job!=null)return;
+                if(!imageFile.isFile()){pickImage();return;}
+                selectImage(this,true,custom);
+                finish();
+            });
+        }
+    }
+
+    private void showGroup(int choice,int position){
+        if(job!=null)return;
+        filter=choice;
+        markFilter();
+        ((BaseAdapter)grid.getAdapter()).notifyDataSetChanged();
+        grid.setSelection(position);
+        LinearLayout row=findViewById(R.id.sceneFilters);
+        HorizontalScrollView bar=findViewById(R.id.sceneCategories);
+        View active=row.getChildAt(choice);
+        bar.smoothScrollTo((active.getLeft()+active.getRight()-bar.getWidth())/2,0);
+    }
+
+    private void markFilter(){
+        LinearLayout row=findViewById(R.id.sceneFilters);
+        for(int i=0;i<row.getChildCount();i++)row.getChildAt(i).setSelected(i==filter);
+        TextView summary=findViewById(R.id.sceneSummary);
+        summary.setVisibility(View.VISIBLE);
+        summary.setText(filter==0?(names.length-AlienData.FIRST_LIVE)+" nouveaux mondes animés":
+            FILTERS[filter]+"  ·  "+GROUPS[filter].length+" décors");
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state){
+        super.onSaveInstanceState(state);
+        if(scene)state.putInt(FILTER_KEY,filter);
+    }
+
     private int presetIndex(int position){
-        return scene ? (position+AlienData.IRIS)%names.length : position-models.size();
+        if(!scene)return position-models.size();
+        return filter==0?(position+AlienData.FIRST_LIVE)%names.length:GROUPS[filter][position];
     }
 
     private void refreshGallery(){
         selected=scene?AlienData.scene(this):AlienData.character(this);
-        if(!scene){
+        if(scene){
+            if(selected!=custom||imageFile.isFile()){
+                activePreview.setVisibility(View.VISIBLE);
+                String key="preset-"+selected;
+                Bitmap image=thumbs.get(key);
+                activePreview.setImageBitmap(image);
+                if(image==null&&loading.add(key))loadPreview(key,null,selected);
+            }
+        }else{
             models=GlbCollection.list(this);
             Collections.reverse(models);
             activeModel=selected==custom?GlbCollection.selected(this):null;
@@ -206,7 +291,7 @@ public final class LibraryActivity extends Activity {
             FrameLayout preview=new FrameLayout(getContext());
             preview.setBackground(shape(color(R.color.studio_bg),11));
             preview.setClipToOutline(true);
-            addView(preview,new LinearLayout.LayoutParams(-1,dp(156)));
+            addView(preview,new LinearLayout.LayoutParams(-1,dp(scene?186:156)));
             photo=new ImageView(getContext());
             photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
             preview.addView(photo,new FrameLayout.LayoutParams(-1,-1));
@@ -217,6 +302,8 @@ public final class LibraryActivity extends Activity {
             preview.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));
             chip=new TextView(getContext());
             chip.setTextSize(12);
+            chip.setMaxLines(1);
+            chip.setEllipsize(TextUtils.TruncateAt.END);
             chip.setPadding(dp(8),dp(3),dp(8),dp(3));
             FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
             badge.setMargins(dp(6),dp(6),dp(6),0);
@@ -243,7 +330,7 @@ public final class LibraryActivity extends Activity {
             name.setText(glb?model.name:empty?(scene?"Ajouter un décor":"Ajouter un portrait"):names[preset]);
             name.setTextColor(current?accent:text);
             boolean world=scene&&AlienData.hasWorldLayer(preset);
-            String type=glb?"GLB":world?"Immersif":scene?"":is3D(preset)?"3D":"2D";
+            String type=glb?"GLB":world?WorldWeather.effect(preset):scene?"":is3D(preset)?"3D":"2D";
             chip.setText(current?(scene?"Actif":"Actif · "+type):type);
             chip.setVisibility(empty||(!current&&scene&&!world)?GONE:VISIBLE);
             chip.setTextColor(current?color(R.color.studio_bg):(glb||world)?accent:text);
@@ -251,7 +338,7 @@ public final class LibraryActivity extends Activity {
             key=glb?model.id:"preset-"+preset;
             Bitmap image=thumbs.get(key);
             showPreview(image,glb,empty);
-            setContentDescription(name.getText()+(empty?"":" · "+chip.getText())+
+            setContentDescription(name.getText()+(chip.getVisibility()==VISIBLE?" · "+chip.getText():"")+
                 (glb?". Ouvrir. Appui long pour gérer.":""));
             if(!empty&&image==null&&!failed.contains(key)&&loading.add(key))
                 loadPreview(key,model,preset);
@@ -301,6 +388,7 @@ public final class LibraryActivity extends Activity {
                 if(isDestroyed()||isFinishing())return;
                 loading.remove(key);
                 if(ready==null)failed.add(key);else thumbs.put(key,ready);
+                if(scene&&preset==selected)activePreview.setImageBitmap(ready);
                 for(int i=0;i<grid.getChildCount();i++){
                     View child=grid.getChildAt(i);
                     if(child instanceof Tile&&key.equals(((Tile)child).key))

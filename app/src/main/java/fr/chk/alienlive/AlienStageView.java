@@ -40,6 +40,9 @@ public final class AlienStageView extends View {
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final RectF area=new RectF();
     private final AtmosphereRenderer atmosphere;
+    private final WorldWeather weather=new WorldWeather();
+    private final float[] projection=new float[4];
+    private long started=SystemClock.uptimeMillis();
     private volatile float headX=.5f,headY=.5f,headRoll=0f;
     private volatile boolean faceFound=false;
     private boolean animate=true,saveBattery=true,show3D=false;
@@ -62,6 +65,7 @@ public final class AlienStageView extends View {
         if(sceneBitmap==null||!newScene.equals(sceneKey)){
             sceneBitmap=load(scene,AlienData.CUSTOM_SCENE,true,AlienData.BACKGROUNDS[scene]);
             sceneKey=newScene;
+            started=SystemClock.uptimeMillis();
         }
         if(characterBitmap==null||!newPortrait.equals(portraitKey)){
             characterBitmap=load(character,AlienData.CUSTOM_CHARACTER,false,AlienData.PORTRAITS[character]);
@@ -72,7 +76,7 @@ public final class AlienStageView extends View {
         selectedName=character==AlienData.CUSTOM_CHARACTER&&GlbCollection.selected(getContext())!=null
             ?GlbCollection.activeName(getContext()):AlienData.NAMES[character];
         selectedMode=AlienData.prefs(getContext()).getInt("weatherMode",0);
-        intensity=AlienData.prefs(getContext()).getInt("weatherIntensity",65);
+        intensity=AlienData.prefs(getContext()).getInt("weatherIntensity",75);
         animate=AlienData.prefs(getContext()).getBoolean("animatedWeather",true);
         saveBattery=AlienData.prefs(getContext()).getBoolean("saveBattery",false);
         animateMouth=AlienData.prefs(getContext()).getBoolean("animateMouth",true);
@@ -98,7 +102,12 @@ public final class AlienStageView extends View {
     }
     public String characterName(){return selectedName;}
     public String sceneName(){
-        return AlienData.SCENES[selectedScene]+(animate?"  ·  "+atmosphere.currentWeather(selectedMode,selectedScene):"");
+        String name=AlienData.SCENES[selectedScene];
+        if(!animate)return name+"  ·  Fixe";
+        String effect=selectedScene>=AlienData.FIRST_LIVE
+            ?weather.label(selectedScene,selectedMode,SystemClock.uptimeMillis()-started)
+            :atmosphere.currentWeather(selectedMode,selectedScene);
+        return name+"  ·  "+effect;
     }
     public void set3DMode(boolean enable){show3D=enable;postInvalidateOnAnimation();}
     public void updateHead(float x,float y,float roll) {
@@ -123,7 +132,7 @@ public final class AlienStageView extends View {
         if(w<=0||h<=0)return;
         c.drawColor(Color.rgb(7,7,22));
         if(sceneBitmap!=null)drawCover(c,sceneBitmap,w,h);
-        if(animate)atmosphere.renderBehind(c,w,h,selectedScene,selectedMode,intensity,headX,headY,saveBattery);
+        if(animate&&selectedScene<AlienData.FIRST_LIVE)atmosphere.renderBehind(c,w,h,selectedScene,selectedMode,intensity,headX,headY,saveBattery);
         if(characterBitmap!=null&&!show3D) {
             long time=SystemClock.uptimeMillis();
             boolean freshFace=faceFound&&(time-lastFaceAt)<450L;
@@ -157,7 +166,7 @@ public final class AlienStageView extends View {
                 animateMouth||animateEyes||followHead);
             c.restore();
         }
-        if(animate)atmosphere.renderFront(c,w,h,selectedScene,selectedMode,intensity,saveBattery);
+        if(animate&&selectedScene<AlienData.FIRST_LIVE)atmosphere.renderFront(c,w,h,selectedScene,selectedMode,intensity,saveBattery);
         if(animate && isShown() && getWindowVisibility()==VISIBLE) postInvalidateDelayed(saveBattery?50L:33L);
     }
     @Override protected void onDetachedFromWindow() {
@@ -165,6 +174,15 @@ public final class AlienStageView extends View {
         // No persistent render loop once the Activity is no longer visible.
     }
     private void drawCover(Canvas c,Bitmap b,float w,float h){
+        if(selectedScene>=AlienData.FIRST_LIVE){
+            long millis=SystemClock.uptimeMillis()-started;
+            LiveFraming.place(w,h,b.getWidth(),b.getHeight(),selectedScene,millis,headX,headY,animate,projection);
+            area.set(projection[0],projection[1],projection[2],projection[3]);
+            paint.setAlpha(255);
+            c.drawBitmap(b,null,area,paint);
+            if(animate)weather.draw(c,w,h,selectedScene,selectedMode,intensity,saveBattery,millis,area);
+            return;
+        }
         boolean world=animate && AlienData.hasWorldLayer(selectedScene);
         float scale=Math.max(w/b.getWidth(),h/b.getHeight());
         if(world)scale*=1.04f; // Marge de mouvement, même en portrait 9:16.

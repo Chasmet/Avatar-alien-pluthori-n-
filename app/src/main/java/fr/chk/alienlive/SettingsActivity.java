@@ -50,7 +50,7 @@ public final class SettingsActivity extends Activity {
         slider(R.id.lipDelay,R.id.lipDelayLabel,"Retard des lèvres"," ms",
             prefs.getInt("lipDelay",0)/10,10,n->prefs.edit().putInt("lipDelay",n).apply());
         slider(R.id.weatherIntensity,R.id.weatherIntensityLabel,"Intensité des effets"," %",
-            prefs.getInt("weatherIntensity",65),1,n->prefs.edit().putInt("weatherIntensity",n).apply());
+            prefs.getInt("weatherIntensity",75),1,n->prefs.edit().putInt("weatherIntensity",n).apply());
         Spinner mode=findViewById(R.id.weatherMode);
         mode.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,AtmosphereRenderer.WEATHER_NAMES));
         mode.setSelection(FaceCalibration.limit(prefs.getInt("weatherMode",0),0,mode.getCount()-1));

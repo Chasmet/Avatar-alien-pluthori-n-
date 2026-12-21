@@ -3,6 +3,7 @@ package fr.chk.alienlive;
 import android.view.View;
 import android.widget.SeekBar;
 import android.widget.Spinner;
+import android.widget.TextView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import org.junit.Test;
@@ -23,16 +24,73 @@ public final class VoiceSampleTest {
                 assertTrue(a.findViewById(R.id.voiceRecord).isEnabled());
                 assertTrue(a.findViewById(R.id.voiceToggle).isEnabled());
                 assertEquals(View.GONE,a.findViewById(R.id.voiceSamplePanel).getVisibility());
-                assertEquals(8,((Spinner)a.findViewById(R.id.voicePresets)).getCount());
+                assertEquals(15,((Spinner)a.findViewById(R.id.voicePresets)).getCount());
+                assertEquals(VoiceEngine.PRESETS.length,VoiceEngine.AMBIENCES.length);
                 a.findViewById(R.id.voiceReset).performClick();
             });
             studio.recreate();
             studio.onActivity(a->{
                 assertEquals(75,((SeekBar)a.findViewById(R.id.voiceDepth)).getProgress());
                 assertEquals(85,((SeekBar)a.findViewById(R.id.voiceMix)).getProgress());
+                assertEquals(52,((SeekBar)a.findViewById(R.id.voiceAmbience)).getProgress());
                 assertEquals(View.GONE,a.findViewById(R.id.voiceProgress).getVisibility());
             });
         }
+    }
+
+    @Test public void ambienceCanBeAuditionedChangedAndMutedWithoutRecording(){
+        try(ActivityScenario<VoiceActivity> studio=ActivityScenario.launch(VoiceActivity.class)){
+            studio.onActivity(a->{
+                Spinner spinner=a.findViewById(R.id.voicePresets);
+                TextView name=a.findViewById(R.id.voiceAmbienceName);
+                SeekBar volume=a.findViewById(R.id.voiceAmbience);
+                View preview=a.findViewById(R.id.voicePreview);
+                int initial=spinner.getSelectedItemPosition();
+                for(int i=0;i<VoiceEngine.PRESETS.length;i++){
+                    int pos=(initial+i)%VoiceEngine.PRESETS.length;
+                    assertEquals(VoiceEngine.AMBIENCES[pos],name.getText().toString());
+                    TextView row=(TextView)spinner.getAdapter().getDropDownView(pos,null,spinner);
+                    assertTrue(row.getText().toString().contains(VoiceEngine.PRESETS[pos]));
+                    assertTrue(row.getText().toString().contains(VoiceEngine.AMBIENCES[pos]));
+                    a.findViewById(R.id.voiceNext).performClick();
+                }
+                assertEquals(initial,spinner.getSelectedItemPosition());
+                volume.setProgress(37);
+                assertTrue(preview.isEnabled());
+                preview.performClick();
+                assertTrue(preview.isSelected());
+                assertEquals(View.VISIBLE,a.findViewById(R.id.voiceProgress).getVisibility());
+                a.findViewById(R.id.voicePrevious).performClick();
+                assertTrue(preview.isSelected());
+                assertEquals("Coupé",((TextView)a.findViewById(R.id.voiceDb)).getText().toString());
+                a.findViewById(R.id.voiceMute).performClick();
+                assertEquals(0,volume.getProgress());
+                assertFalse(preview.isEnabled());
+                assertFalse(preview.isSelected());
+                assertEquals(View.GONE,a.findViewById(R.id.voiceSamplePanel).getVisibility());
+                a.findViewById(R.id.voiceMute).performClick();
+                assertEquals(37,volume.getProgress());
+                assertTrue(preview.isEnabled());
+                a.findViewById(R.id.voiceNext).performClick();
+            });
+            studio.recreate();
+            studio.onActivity(a->{
+                assertEquals(37,((SeekBar)a.findViewById(R.id.voiceAmbience)).getProgress());
+                assertFalse(a.findViewById(R.id.voicePreview).isSelected());
+                assertEquals(View.GONE,a.findViewById(R.id.voiceProgress).getVisibility());
+                a.findViewById(R.id.voiceReset).performClick();
+            });
+        }
+    }
+
+    @Test public void twoPreviewsHaveDistinctSoundAndEndInSilence(){
+        VoiceSample depths=VoiceActivity.renderAmbience(0);
+        VoiceSample shadow=VoiceActivity.renderAmbience(8);
+        assertEquals(6*44100,depths.pcm.length);
+        assertTrue(depths.loudest()>.005f);
+        assertTrue(shadow.loudest()>.005f);
+        assertEquals(0,depths.pcm[depths.pcm.length-1]);
+        assertFalse(java.util.Arrays.equals(depths.pcm,shadow.pcm));
     }
 
     @Test public void littleEndianWaveContainsExactlySixSeconds()throws Exception{

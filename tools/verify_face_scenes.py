@@ -42,7 +42,21 @@ assert len(labels)==len(assets) and labels[3]=='Décor personnalisé'
 assert assets[:11]==['scene_bridge','scene_space','scene_annunaki','scene_bridge',
                      'scene_crystal_cavern','scene_bioluminescent_forest',
                      'scene_orbital_city','scene_two_moons']+worlds
-for name in assets[4:]:
+assert len(assets)==41 and len(set(labels))==41
+assert assets[11:]==[f'scene_live_{id:02}' for id in range(1,31)]
+assert 'weather.draw(c,w,h,selectedScene' in stage and 'LiveFraming.place(' in stage
+from hashlib import sha256
+unique=set()
+for name in assets[11:]:
+    f=root/'app/src/main/res/drawable-nodpi'/f'{name}.jpg'
+    with Image.open(f) as im:
+        im.load()
+        assert im.width>=450 and im.height>=900 and im.mode=='RGB', (name,im.size)
+        assert max(ImageStat.Stat(im).stddev)>16,name
+        unique.add(sha256(im.tobytes()).digest())
+assert len(unique)==30
+print('OK 30 décors supplémentaires distincts et décodés')
+for name in assets[4:11]:
     f=root/'app/src/main/res/drawable-nodpi'/f'{name}.jpg'
     assert f.is_file() and f.stat().st_size>50_000,(name,'not generated')
     with Image.open(f) as image:

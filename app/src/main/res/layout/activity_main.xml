@@ -36,7 +36,10 @@
                 <TextView android:id="@+id/renderMode" style="@style/StudioSection" android:layout_width="wrap_content"
                     android:layout_height="wrap_content" android:textSize="11sp" android:layout_marginLeft="6dp"/>
             </LinearLayout>
-            <TextView android:id="@+id/sceneName" style="@style/StudioHint" android:layout_width="match_parent"
+            <TextView android:id="@+id/sceneName" style="@style/StudioHint"
+                android:drawableEnd="@drawable/studio_expand" android:drawablePadding="6dp"
+                android:minHeight="38dp" android:gravity="center_vertical"
+                android:background="?android:attr/selectableItemBackground" android:focusable="true" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="12sp"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:paddingTop="6dp" android:paddingBottom="9dp" android:gravity="center_vertical">

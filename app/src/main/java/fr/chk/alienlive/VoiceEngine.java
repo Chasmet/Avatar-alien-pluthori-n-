@@ -25,11 +25,22 @@ public final class VoiceEngine {
     private volatile Session active;
     private volatile int preset = 0;
     private volatile float depth=0.75f, effectMix=0.85f;
-    public static final String[] PRESETS = {
-        "Pluthor — voix abyssale","Pluthor — souverain","Annunaki — métal",
-        "Spectral — aigu","Androïde — synthétique","Colosse — très grave",
-        "Reptilien — rauque","Oracle — mystérieux"
+    private volatile float ambience=.52f;
+    private volatile boolean hasSpeech;
+    public static final String[] PRESETS={
+        "Abyssale","Souverain","Annunaki","Spectrale","Androïde","Colosse","Reptilien",
+        "Oracle","Ombre","Alien","Sirène","Sentinelle","Chaman","Cristal","Néant"
     };
+    public static final String[] AMBIENCES={
+        "Profondeurs et sonar","Chœur du temple","Réacteurs orbitaux","Vent spectral",
+        "Passerelle radio","Roches et grondements","Jungle nocturne","Carillons du sanctuaire",
+        "Grotte et gouttes","Signaux extraterrestres","Vagues lointaines","Radar et servomoteurs",
+        "Percussions rituelles","Résonances de cristal","Nappes cosmiques"
+    };
+    public void setAmbience(float v){ambience=v>0?Math.min(1f,v):0f;}
+    public boolean sampleHasSpeech(){return hasSpeech;}
+    public String voiceName(){return PRESETS[preset];}
+    float getSpokenLevel(){Session s=active;return s!=null&&s.running?s.spokenLevel:0f;}
     public void setDepth(float v){depth=Math.max(0f,Math.min(1f,v));}
     public void setMix(float v){effectMix=Math.max(0f,Math.min(1f,v));}
     public float getLevel(){Session s=active;return s!=null&&s.running?s.level:0f;}
@@ -70,6 +81,7 @@ public final class VoiceEngine {
         if(sample==null && s!=null && s.sample==null && s.running && (s.player!=null)==playback && (s.analyzer!=null)==analyzeLips)return true;
         if(s!=null)stop(false);
         captured=0;
+        hasSpeech=false;
         AcousticEchoCanceler aec=null;
         AudioRecord input=null;
         AudioTrack output=null;
@@ -129,7 +141,8 @@ public final class VoiceEngine {
         final WLipSync analyzer;
         volatile boolean running=true;
         volatile long lastAudioAt;
-        volatile float level,outputLevel;
+        volatile float level,outputLevel,spokenLevel;
+        final VoiceAmbience environment;
         final AlienVoiceProcessor effect;
         final short[] sample;
         final AcousticEchoCanceler aec;
@@ -139,6 +152,7 @@ public final class VoiceEngine {
             recorder=input;player=output;this.sample=sample;this.aec=aec;
             analyzer=analyzeLips?new WLipSync(SAMPLE_RATE):null;
             effect=player==null&&sample==null?null:new AlienVoiceProcessor();
+            environment=effect!=null?new VoiceAmbience():null;
         }
 
         @Override public void run(){
@@ -148,7 +162,7 @@ public final class VoiceEngine {
                 short[] in=new short[BLOCK];
                 short[] out=effect==null?null:new short[BLOCK];
                 long silentSamples=0L;
-                int filled=0;
+                int filled=0,voiced=0;
                 // Le test saute la latence de la fenêtre pour conserver sa durée exacte.
                 int skip=sample==null?0:AlienVoiceProcessor.LATENCY_SAMPLES;
                 while(running){
@@ -171,7 +185,22 @@ public final class VoiceEngine {
                     float measured=(float)Math.sqrt(energy/count);
                     level+=(measured-level)*(measured>level?.52f:.18f);
                     if(effect!=null){
-                        effect.process(in,out,count,preset,depth,effectMix);
+                        // Une seule sélection par bloc. Jamais de retour du fond sonore
+                        // vers l’analyse des lèvres ou le détecteur de parole.
+                        int profile=preset;
+                        effect.process(in,out,count,profile,depth,effectMix);
+                        float before=0;
+                        for(int i=0;i<count;i++){
+                            float v=out[i]/32768f;
+                            before+=v*v;
+                        }
+                        float speech=(float)Math.sqrt(before/count);
+                        spokenLevel+=(speech-spokenLevel)*(speech>spokenLevel?.65f:.26f);
+                        if(sample!=null&&speech>.007f&&measured>.001f){
+                            voiced+=count;
+                            if(voiced>=SAMPLE_RATE/16&&active==this)hasSpeech=true;
+                        }
+                        environment.mix(out,count,profile,ambience);
                         float total=0f;
                         for(int i=0;i<count;i++){
                             float v=out[i]/32768f;

@@ -61,7 +61,7 @@
                 <Spinner android:id="@+id/weatherMode" android:layout_width="match_parent" android:layout_height="52dp" android:contentDescription="Météo du décor"/>
                 <TextView android:id="@+id/weatherIntensityLabel" style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Intensité des effets"/>
                 <SeekBar android:id="@+id/weatherIntensity" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="Intensité des effets" android:max="100"/>
-                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="La météo évolutive alterne les ambiances toutes les 65 secondes."/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="La météo évolutive simule le vent, la lumière et les phénomènes propres à chaque lieu en temps réel, hors ligne. Sur la scène, touche le nom du décor pour le voir seul."/>
             </LinearLayout>
             <LinearLayout style="@style/StudioGroup">
                 <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Mise à jour automatique"/>

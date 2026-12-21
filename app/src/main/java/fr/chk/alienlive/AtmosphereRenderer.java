@@ -31,8 +31,8 @@ public final class AtmosphereRenderer {
     public static final String[] MODE_NAMES = {
         "Équilibré 30 FPS", "Économie 20 FPS"
     };
-    private static final long CHANGE_MS = 65_000L;
-    private static final long FADE_MS = 12_000L;
+    private static final long CHANGE_MS = 19_000L;
+    private static final long FADE_MS = 4_000L;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final Bitmap cloudTexture;
     private final Paint air = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -258,8 +258,14 @@ public final class AtmosphereRenderer {
         int shade=(int)(Math.max(0,-day)*36f*amount);
         p.setColor(Color.argb(shade,8,10,40));c.drawRect(0,0,w,h,p);
         if(AlienData.hasWorldLayer(scene)){
-            // Preserve the textures and colors of the new worlds. Explicit
-            // weather overrides still add rain, dust or lightning on demand.
+            // Courants en immersion, bancs de nuages sur Iris et fumées sur Vanta.
+            if(scene==AlienData.IRIS||scene==AlienData.VANTA){
+                drawClouds(c,w,h,t,scene,mode,amount*1.50f,saver);
+                drawGroundMist(c,w,h,t,scene,mode,amount,saver);
+            }else if(scene==AlienData.NACRE){
+                drawParticles(c,w,h,t,scene,2,amount,saver,false);
+                return;
+            }
             if(mode==2)drawParticles(c,w,h,t,scene,mode,amount,saver,false);
             if(mode==3||mode==5)drawRain(c,w,h,t,amount,saver,mode==5);
             if(weatherHeavy)drawWind(c,w,h,t,amount,saver);
@@ -327,7 +333,7 @@ public final class AtmosphereRenderer {
     private void drawClouds(Canvas c,float w,float h,float t,int scene,int mode,float amount,boolean saver) {
         int count = scene==0?(saver?2:4):scene==1?(saver?3:6):(saver?6:12);
         boolean heavy=(mode>=2);
-        float movement=(mode==4?0.032f:mode==5?0.026f:.012f);
+        float movement=(mode==4?.083f:mode==5?.071f:.047f);
         int key=mode*32+scene;
         if(cachedCloudTint==null||tintKey!=key){
             cachedCloudTint=new PorterDuffColorFilter(
@@ -342,7 +348,7 @@ public final class AtmosphereRenderer {
             float px=(nx*1.6f-.3f)*w;
             float py=(scene==0?cloudY[i]*.50f:scene==1?cloudY[i]*.68f:cloudY[i])*h;
             float cw=w*(.2f+cloudScale[i]*.28f)*depth*2f;
-            float ch=h*(.033f+cloudScale[i]*.022f);
+            float ch=h*(.071f+cloudScale[i]*.043f);
             int alpha=(int)(amount*(heavy?28:11)*(i%3==0?1.5f:1f));
             if(scene==1) alpha=(int)(alpha*.7f);
             if(scene==0) alpha=(int)(alpha*.35f);

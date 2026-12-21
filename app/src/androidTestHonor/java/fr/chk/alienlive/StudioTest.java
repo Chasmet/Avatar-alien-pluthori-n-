@@ -4,6 +4,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.view.View;
 import android.widget.GridView;
+import android.widget.LinearLayout;
+import android.graphics.BitmapFactory;
+import java.util.HashSet;
+import java.util.Set;
 import android.widget.SeekBar;
 import android.widget.Switch;
 import androidx.test.core.app.ActivityScenario;
@@ -61,24 +65,84 @@ public final class StudioTest {
         assertTrue(f.audioMouth(.15f)>0f);
     }
 
+    private static ActivityScenario<LibraryActivity> openScenes(Context c){
+        Intent intent=new Intent(c,LibraryActivity.class).putExtra("scenes",true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        return ActivityScenario.launch(intent);
+    }
+
+    @Test public void everyWorldHasAnImageAndOneCategory(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        int old=AlienData.scene(c);
+        assertEquals(11,AlienData.FIRST_LIVE);
+        assertEquals(41,AlienData.SCENES.length);
+        assertEquals(AlienData.SCENES.length,AlienData.BACKGROUNDS.length);
+        Set<Integer> images=new HashSet<>();
+        for(int id=AlienData.FIRST_LIVE;id<AlienData.SCENES.length;id++){
+            assertTrue(images.add(AlienData.BACKGROUNDS[id]));
+            BitmapFactory.Options options=new BitmapFactory.Options();
+            options.inJustDecodeBounds=true;
+            BitmapFactory.decodeResource(c.getResources(),AlienData.BACKGROUNDS[id],options);
+            assertTrue(options.outHeight>options.outWidth&&options.outWidth>0);
+            assertTrue(AlienData.hasWorldLayer(id));
+            assertFalse(WorldWeather.effect(id).isEmpty());
+        }
+        try(ActivityScenario<LibraryActivity> lib=openScenes(c)){
+            lib.onActivity(a->{
+                GridView grid=a.findViewById(R.id.gallery);
+                LinearLayout row=a.findViewById(R.id.sceneFilters);
+                assertEquals(7,row.getChildCount());
+                assertEquals(AlienData.SCENES.length,grid.getCount());
+                for(int pos=0;pos<grid.getCount();pos++){
+                    int id=(11+pos)%41;
+                    assertEquals(id,grid.getItemIdAtPosition(pos));
+                    assertEquals(AlienData.SCENES[id],grid.getItemAtPosition(pos));
+                }
+                Set<Integer> seen=new HashSet<>();
+                for(int choice=1;choice<row.getChildCount();choice++){
+                    row.getChildAt(choice).performClick();
+                    assertTrue(row.getChildAt(choice).isSelected());
+                    assertTrue(grid.getCount()>0);
+                    for(int pos=0;pos<grid.getCount();pos++){
+                        int id=(int)grid.getItemIdAtPosition(pos);
+                        assertTrue(seen.add(id));
+                        assertEquals(choice==6,id<AlienData.FIRST_LIVE);
+                        assertEquals(AlienData.SCENES[id],grid.getItemAtPosition(pos));
+                    }
+                }
+                assertEquals(AlienData.SCENES.length,seen.size());
+                assertEquals(AlienData.CUSTOM_SCENE,grid.getItemIdAtPosition(3));
+                assertEquals(old,AlienData.scene(c));
+            });
+            lib.recreate();
+            lib.onActivity(a->{
+                GridView grid=a.findViewById(R.id.gallery);
+                assertEquals(11,grid.getCount());
+                assertEquals("Passerelle de Pluthor",grid.getItemAtPosition(0));
+                a.findViewById(R.id.findScene).performClick();
+                assertEquals(41,grid.getCount());
+                assertEquals(old,AlienData.scene(c));
+            });
+        }
+    }
+
     @Test public void worldsCanBeSelectedWithoutChangingStoredSceneIds(){
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         int old=AlienData.scene(c);
         try{
-            for(int index=0;index<4;index++){
-                final int pos=index;
-                Intent intent=new Intent(c,LibraryActivity.class).putExtra("scenes",true)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                try(ActivityScenario<LibraryActivity> lib=ActivityScenario.launch(intent)){
+            // Choix depuis Tout, Espace, puis Classiques. Le 3 reste l'import personnel.
+            for(int[] step:new int[][]{{0,0,11},{2,0,12},{2,1,13},{2,5,40},{6,0,0},{6,8,8}}){
+                try(ActivityScenario<LibraryActivity> lib=openScenes(c)){
                     lib.onActivity(a->{
                         GridView grid=a.findViewById(R.id.gallery);
-                        assertEquals(AlienData.SCENES.length,grid.getCount());
-                        assertEquals(AlienData.SCENES[3],grid.getItemAtPosition(6));
-                        assertEquals(AlienData.SCENES[pos==3?0:8+pos],grid.getItemAtPosition(pos));
-                        grid.performItemClick(grid.getChildAt(pos),pos,grid.getItemIdAtPosition(pos));
+                        LinearLayout row=a.findViewById(R.id.sceneFilters);
+                        row.getChildAt(step[0]).performClick();
+                        assertEquals(AlienData.SCENES[step[2]],grid.getItemAtPosition(step[1]));
+                        grid.performItemClick(grid.getAdapter().getView(step[1],null,grid),step[1],
+                            grid.getItemIdAtPosition(step[1]));
                     });
                 }
-                assertEquals(pos==3?0:8+pos,AlienData.scene(c));
+                assertEquals(step[2],AlienData.scene(c));
             }
         }finally{AlienData.prefs(c).edit().putInt("scene",old).commit();}
     }
