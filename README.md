@@ -1,3 +1,49 @@
+# Pluthor · CHK Alien Live
+
+Application Android de Sync 30 Numérique. Anime un avatar à partir de la caméra avant et, si tu l’actives, du microphone. L’application traite le visage et la voix sur le téléphone. Elle contacte GitHub pour les mises à jour.
+
+[Version stable Android](https://github.com/Chasmet/Avatar-alien-pluthori-n-/releases/latest) · [Code source](https://github.com/Chasmet/Avatar-alien-pluthori-n-) · [Mises à jour](MAJAUTO.md)
+
+## Régler les lèvres avant un live
+
+1. Dans **Avatars**, choisis le personnage. Le badge de la scène indique le rendu 2D ou 3D.
+2. Appuie sur **Calibrer**. Regarde la caméra de face, ferme les lèvres et touche **1. Au repos**. Garde la pose jusqu’à la fin de la mesure.
+3. Ouvre la bouche, touche **2. Ouverte**, puis parle pour contrôler le résultat. Appuie sur **Enregistrer pour cet avatar**.
+4. Si tu veux ajouter l’analyse des voyelles, touche **Micro coupé**. Le bouton affiche **Micro actif**. L’effet vocal est facultatif. Mets un casque avant d’écouter le retour.
+5. Ouvre **Réglages** pour affiner la sensibilité et le profil. Pour le rap, commence par **Rapide** et un retard de **0 ms**. Si tu entends le son après le mouvement, ajoute 10 ms à la fois.
+6. Appuie sur **Live** pour masquer les commandes. Un appui long sur la scène ou le bouton Retour les réaffiche. Lance le partage d’écran dans l’application de diffusion.
+
+| Profil | Usage conseillé |
+| --- | --- |
+| Naturel | Conversation |
+| Rapide | Rap, débit soutenu |
+| Doux | Narration, mouvements progressifs |
+
+La calibration mesure une médiane sur au moins cinq images réparties sur 350 ms ou plus. Elle rejette les poses instables ou sans séparation suffisante entre repos et ouverture. Elle garde les réglages existants si la mesure échoue.
+
+## Synchronisation et modèles
+
+Le suivi Honor utilise MediaPipe sur les appareils compatibles et ML Kit en secours. La variante Compat propose une estimation simplifiée. La caméra commande les fermetures de lèvres. Le micro analyse les voyelles toutes les 16 ms et peut prendre le relais lorsque le visage sort du cadre. Cette cadence décrit le traitement du signal. Le délai jusqu’à l’écran dépend aussi de la caméra, du calcul, de la sortie audio et de l’affichage.
+
+Le modèle Alpha d’origine et les cinq GLB HD conservent leurs textures. Les poses de la mâchoire, l’arrondi et l’étirement sont pilotés par la même mesure en 2D et 3D. Sur les GLB importés, les cibles nommées sont utilisées quand elles existent. Les photographies et les modèles sans articulations précises restent approximatifs. Le moteur estime des formes de bouche et ne reconnaît pas chaque phonème. La voix transformée sort sur le périphérique audio du téléphone. Les autres applications choisissent leur propre entrée micro.
+
+## Compilation et vérification
+
+Utiliser Java 17, Gradle 8.7 et Android SDK 34. Le workflow [Android](.github/workflows/android.yml) génère et vérifie les ressources puis lance les tests de l’émulateur.
+
+```bash
+bash tools/check_lips.sh
+bash ./gradlew assembleHonorDebug assembleHonorRelease assembleCompatDebug
+bash ./gradlew connectedHonorDebugAndroidTest
+```
+
+Le package stable est `fr.chk.alienlive` (Honor, Android 6 et versions ultérieures). La préversion `fr.chk.alienlive.preview` est indépendante. L’installation de la stable ne transfère pas les données de la préversion. Conserver les deux installations tant que les données utiles restent dans la préversion.
+
+Les comptes rendus suivants décrivent l’évolution du projet. Les informations de version et de distribution à jour figurent dans [MAJAUTO.md](MAJAUTO.md).
+
+<details>
+<summary>Historique technique des premières versions</summary>
+
 # CHK Alien Live — Avatar Alien Pluthorien
 
 **Dépôt officiel exclusif :** https://github.com/Chasmet/Avatar-alien-pluthori-n-
@@ -114,3 +160,6 @@ La compilation génère cinq fichiers GLB **réels** dans `app/src/main/assets/`
 - **Quatre nouvelles scènes sélectionnables** : Grotte des cristaux, Forêt bioluminescente, Cité orbitale et Désert aux deux lunes. Les illustrations de fond sont produites hors ligne avec \`tools/generate_live_scenes.py\` dans GitHub Actions et vérifiées par \`tools/verify_face_scenes.py\`. Les poussières, lucioles, faisceaux, navettes et météores bougent en direct avec le mode économie de batterie. Les trois décors historiques et l'emplacement de décor personnalisé (index 3) sont préservés.
 - **Confidentialité** : les images de caméra sont analysées localement sur le téléphone ; aucune vidéo n'est envoyée à un serveur pour le suivi facial.
 - **Tests matériels** : l'inversion et les indicateurs sont vérifiés statiquement et compilés par GitHub Actions. Il reste à valider sur le Honor 200 la direction physique des mouvements, le cadrage et la précision des expressions du GLB choisi.
+
+
+</details>
