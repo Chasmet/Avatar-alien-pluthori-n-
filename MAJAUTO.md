@@ -17,7 +17,7 @@ Sur une installation stable récente, ouvrir **Réglages → Vérifier les mises
 - La signature automatique de `automatic-release.yml` exige les GitHub Secrets `APK_KEYSTORE_BASE64`, `APK_KEYSTORE_PASSWORD`, `APK_KEY_ALIAS` et `APK_KEY_PASSWORD`. Si un secret manque, ce workflow indique que la signature hors ligne est nécessaire et ne publie rien.
 - Pour la signature hors ligne, récupérer l’artefact exact du run réussi, contrôler son empreinte et le signer avec la clé stable conservée hors dépôt. Vérifier l’APK avec `apksigner verify --verbose --print-certs` et comparer son certificat au précédent. Ne jamais déposer de clé, de mot de passe ou de jeton dans le projet.
 - Le fichier public `distribution/vVERSION-signature-delta.json` décrit la différence binaire entre l’artefact et l’APK déjà signé. Pour une nouvelle livraison, fournir aussi le manifeste `distribution/candidate.json` et les notes `distribution/notes.md`. Tester la reconstitution avec `tools/reconstruct_signed_apk.py`. Elle doit reproduire l’APK signé octet par octet.
-- Le workflow `publish.yml` vérifie la provenance du build, les empreintes des fichiers, le certificat et la version. Il teste la mise à niveau depuis 0.6.9 sur un émulateur neuf. Après publication, il retélécharge l’APK et son manifeste, puis active le nouveau `update.json` seulement si les deux fichiers sont identiques aux originaux.
+- Le workflow `publish.yml` vérifie la provenance du build, les empreintes des fichiers, le certificat et la version. Il teste la mise à niveau depuis 0.6.9 puis 0.6.39 sur un émulateur neuf. Après publication, il retélécharge l’APK et son manifeste, puis active le nouveau `update.json` seulement si les deux fichiers sont identiques aux originaux.
 
 ## Préversion
 

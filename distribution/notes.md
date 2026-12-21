@@ -1,9 +1,11 @@
-## Pluthor Studio
+## Pluthor · Suivi du visage et modèles GLB
 
-- La caméra et le micro commandent ensemble les lèvres des portraits et des modèles 3D. Le micro reste facultatif.
-- Le bouton **Calibrer** mesure le repos et l’ouverture de la bouche pour chaque avatar. Les réglages proposent les profils **Naturel**, **Rapide** et **Doux** et un retard de 0 à 200 ms.
-- Les repères du visage sont recalés sur les cinq portraits. La mâchoire du modèle Alpha et les formes rondes et étirées des GLB ont été corrigées.
-- La bibliothèque affiche les miniatures et la sélection active. Le studio de voix permet de comparer l’effet à la voix naturelle.
-- Le bouton **Live** passe en plein écran. Pour revenir, maintiens le doigt sur le personnage ou utilise Retour.
+- Le suivi caméra stabilise les mouvements, recherche les petits visages avec un cadrage plus serré et passe au second détecteur en cas de perte persistante.
+- Les mouvements de la bouche, des yeux et du cou sont calculés autour des repères du visage, indépendamment de la longueur du buste.
+- **Avatars → + GLB** accepte plusieurs fichiers à la fois. Les modèles apparaissent en tête de la galerie. Les miniatures sont créées après ouverture. Chaque modèle peut être renommé.
+- **Calibrer → Repères du GLB** permet de vérifier les points, les déplacer, les redétecter et tester les expressions sans caméra.
+- Les anciens exports CHK v1 utilisent le mouvement corrigé de la bouche et des paupières. Les GLB d’origine restent intacts.
 
-Cette version stable utilise le package `fr.chk.alienlive`. Installe-la sur la version stable existante sans la désinstaller. La préversion séparée conserve ses propres données.
+Installe cette mise à jour par-dessus la version stable sans la désinstaller. Les modèles et réglages restent dans l’application. La préversion est indépendante.
+
+Les modèles sans paupières articulées gardent un clignement approximatif. Pour un modèle non reconnu, place les trois repères avant de lancer le direct.

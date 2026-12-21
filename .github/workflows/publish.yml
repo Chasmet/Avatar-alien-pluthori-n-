@@ -53,6 +53,8 @@ jobs:
           python3 tools/reconstruct_signed_apk.py "$RUNNER_TEMP/chk-unsigned" "$PATCH"
           gh release download chk-alien-live-v0.6.9 -p CHK-Alien-Live-v0.6.9.apk -D "$RUNNER_TEMP/reference"
           echo "4b7836293c6cfa92e258c7a0af8f94de8d809625e8b5b92b279f54c4f0978386  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.9.apk" | sha256sum -c -
+          gh release download chk-alien-live-v0.6.39 -p CHK-Alien-Live-v0.6.39.apk -D "$RUNNER_TEMP/reference"
+          echo "5746f52223f14c62ee1ad2cee3ece20a9722ad61134f3c8cc72691c847be1dea  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.39.apk" | sha256sum -c -
       - name: Vérifier certificat, version, package et empreinte de la version stable
         run: |
           set -euo pipefail
@@ -76,7 +78,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Installer la version stable sur la 0.6.9 et vérifier son lancement
+      - name: Mettre à jour la 0.6.9 puis la 0.6.39 et vérifier le lancement
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30

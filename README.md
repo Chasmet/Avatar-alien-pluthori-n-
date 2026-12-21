@@ -4,6 +4,19 @@ Application Android de Sync 30 Numérique. Anime un avatar à partir de la camé
 
 [Version stable Android](https://github.com/Chasmet/Avatar-alien-pluthori-n-/releases/latest) · [Code source](https://github.com/Chasmet/Avatar-alien-pluthori-n-) · [Mises à jour](MAJAUTO.md)
 
+## Importer et animer un GLB
+
+1. Ouvre **Avatars → + GLB** et sélectionne un ou plusieurs fichiers. Les cartes des modèles apparaissent en tête de la galerie. Un lot conserve le personnage actif. Touche une carte pour passer sur scène. Sa miniature est créée à la première ouverture sur les appareils compatibles.
+2. Ouvre **Calibrer → Repères du GLB**. Le modèle est affiché de face. Le suivi caméra s’arrête pendant le placement. Pour les géométries connues, les repères ont été vérifiés à la main. Sur les autres modèles, la version Honor recherche les yeux et la bouche dans une image du modèle 3D rendue localement, sur plusieurs échelles.
+3. Vérifie que **G** et **D** sont au centre des yeux à gauche et à droite de l’écran, **B** sur la ligne de fermeture des lèvres. Si besoin, zoome avec deux doigts, puis déplace les repères. Les trois points sont propres au fichier importé, même après renommage. **Redétecter** permet de refaire le placement.
+4. Appuie sur **Tester yeux et bouche** pour voir les clignements et l’ouverture, puis enregistre. Dans **Mes lèvres**, règle aussi le repos et l’ouverture de ta propre bouche face à la caméra.
+
+En l’absence de repères fiables, le modèle conserve sa géométrie au repos. Ses éventuelles expressions natives reconnues restent utilisables. Le mode de secours limite les mouvements aux sommets autour du visage et du cou. Une texture fixe sans géométrie de paupières ou de bouche ne permet pas de reproduire une fermeture anatomique complète.
+
+### Formats pris en charge
+
+Utiliser des GLB 2.0 autonomes, de face, axe vertical +Y, regard vers +Z, jusqu’à 65 Mio par fichier. Le lecteur prend en charge les triangles, bandes et éventails, les transformations des nœuds, les textures couleur embarquées, les couleurs des sommets et les cibles faciales nommées reconnues. Les squelettes sont lus dans leur pose initiale. La scène utilise le suivi en direct. Les clips d’animation préenregistrés ne sont pas lus. Réexporter sans Draco, Meshopt ni texture externe. Les limites de densité et de mémoire s’appliquent en plus de la taille du fichier.
+
 ## Régler les lèvres avant un live
 
 1. Dans **Avatars**, choisis le personnage. Le badge de la scène indique le rendu 2D ou 3D.
