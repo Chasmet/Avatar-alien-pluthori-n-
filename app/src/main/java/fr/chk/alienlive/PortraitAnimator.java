@@ -130,11 +130,11 @@ public final class PortraitAnimator {
             float x=at(mx,my,0), y=at(mx,my,1);
             float rx=w*RADIUS[slot]*(.78f+.16f*m)*(1f-.42f*pucker+.21f*wide);
             float ry=h*(.001f+.022f*m);
-            float left=(smileRight-smileLeft)*.22f, right=-left;
+            float cornerTilt=(smileRight-smileLeft)*.22f;
             opening.rewind();
-            opening.moveTo(-1,-left);
-            opening.cubicTo(-.52f,-.87f,.52f,-.87f,1,-right);
-            opening.cubicTo(.48f,1.22f,-.48f,1.22f,-1,-left);
+            opening.moveTo(-1,-cornerTilt);
+            opening.cubicTo(-.52f,-.87f,.52f,-.87f,1,cornerTilt);
+            opening.cubicTo(.48f,1.22f,-.48f,1.22f,-1,-cornerTilt);
             opening.close();
             cavity.setAlpha(Math.round(225f*clamp((m-.055f)*2.5f)));
             canvas.save();

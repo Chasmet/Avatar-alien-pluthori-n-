@@ -65,6 +65,24 @@ jobs:
           fi
       - name: Android SDK 34
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Préparer la vérification hors ligne de la signature historique
+        if: steps.signer.outputs.ready != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="$ANDROID_HOME/build-tools/34.0.0"
+          DIR="$RUNNER_TEMP/verification"
+          mkdir -p "$DIR"
+          cp "$SDK/lib/apksigner.jar" "$DIR/"
+          if [ -f "$SDK/NOTICE.txt" ]; then cp "$SDK/NOTICE.txt" "$DIR/"; fi
+          (cd "$DIR" && sha256sum apksigner.jar | tee SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: steps.signer.outputs.ready != 'true'
+        with:
+          name: CHK-Verification-APK
+          path: ${{ runner.temp }}/verification/
+          retention-days: 1
+          if-no-files-found: error
       - name: Générer et valider les 5 vrais modèles GLB HD
         run: |
           python3 tools/generate_alien_hd.py
@@ -132,6 +150,7 @@ jobs:
       - name: Verifier le package
         run: |
           test -s app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk
+          sha256sum app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk | grep "package: name='fr.chk.alienlive'"
       - name: Sauvegarder les cinq GLB HD vérifiés dans GitHub
         if: github.ref == 'refs/heads/main'
@@ -192,7 +211,7 @@ jobs:
           SHA_HONOR=$(sha256sum "$APK" | cut -d' ' -f1)
           SHA_COMPAT=$(sha256sum "$COMPAT" | cut -d' ' -f1)
           NOTES=$(printf 'CHK Pluthor %s : synchronisation caméra et micro, lèvres 2D et 3D recalées, calibration guidée, profils Naturel, Rapide et Doux, studio voix et nouvelle interface.\nSignataire SHA-256 : %s\nsha256-honor=%s\nsha256-compat=%s\n' "$VERSION" "$SIGNER" "$SHA_HONOR" "$SHA_COMPAT")
-          # Signature figée par le cache. Une expiration bloque la compilation.
+          # Toute publication preview exige le certificat historique vérifié.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$COMPAT" --clobber --repo "$GITHUB_REPOSITORY"
           else
