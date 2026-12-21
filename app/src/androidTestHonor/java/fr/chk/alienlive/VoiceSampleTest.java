@@ -30,9 +30,9 @@ public final class VoiceSampleTest {
             });
             studio.recreate();
             studio.onActivity(a->{
-                assertEquals(75,((SeekBar)a.findViewById(R.id.voiceDepth)).getProgress());
-                assertEquals(85,((SeekBar)a.findViewById(R.id.voiceMix)).getProgress());
-                assertEquals(52,((SeekBar)a.findViewById(R.id.voiceAmbience)).getProgress());
+                assertEquals(VoiceEngine.DEFAULT_DEPTH,((SeekBar)a.findViewById(R.id.voiceDepth)).getProgress());
+                assertEquals(VoiceEngine.DEFAULT_MIX,((SeekBar)a.findViewById(R.id.voiceMix)).getProgress());
+                assertEquals(VoiceEngine.DEFAULT_AMBIENCE,((SeekBar)a.findViewById(R.id.voiceAmbience)).getProgress());
                 assertEquals(View.GONE,a.findViewById(R.id.voiceProgress).getVisibility());
             });
         }

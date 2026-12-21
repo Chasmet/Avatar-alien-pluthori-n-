@@ -1,0 +1,64 @@
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@color/studio_bg" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+        <TextView style="@style/StudioSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="TIKTOK LIVE   /   PARTAGE D’ÉCRAN" android:textSize="12sp"/>
+        <TextView style="@style/StudioTitle" android:layout_width="match_parent"
+            android:layout_marginTop="6dp" android:layout_height="wrap_content" android:text="Préparer le son"/>
+        <TextView style="@style/StudioText" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="10dp" android:layout_marginBottom="10dp"
+            android:text="Dans TikTok, active le son du téléphone si disponible et coupe le micro TikTok. Reviens ici et garde Pluthor à l’écran. Utilise des écouteurs pour éviter l’écho."/>
+        <LinearLayout style="@style/StudioGroup" android:padding="12dp">
+            <TextView android:id="@+id/shareVoiceName" style="@style/StudioSection"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <TextView android:id="@+id/shareStatus" style="@style/StudioText"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:minLines="2" android:layout_marginTop="6dp" android:accessibilityLiveRegion="polite"/>
+            <ProgressBar android:id="@+id/shareSpeech" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent" android:layout_height="12dp" android:max="60"
+                android:progressTint="@color/studio_accent" android:contentDescription="Voix transformée sans le fond"/>
+            <Button android:id="@+id/shareMic" style="@style/StudioPrimary" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Activer la voix"/>
+            <Button android:id="@+id/shareSolo" style="@style/StudioButton" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Voix seule · sans ambiance"/>
+        </LinearLayout>
+        <Button android:id="@+id/shareRecord" style="@style/StudioButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp" android:text="Enregistrer la voix du direct · 15 s"/>
+        <Button android:id="@+id/shareClip" style="@style/StudioPrimary"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" android:visibility="gone" android:text="Partager le son transformé (WAV)"/>
+        <Button android:id="@+id/shareSave" style="@style/StudioButton"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" android:visibility="gone" android:text="Enregistrer le fichier WAV"/>
+        <TextView style="@style/StudioSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Sortie du téléphone"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="horizontal">
+            <Button android:id="@+id/shareGame" style="@style/StudioButton" android:layout_width="0dp"
+                android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginEnd="3dp" android:text="Jeu mobile"/>
+            <Button android:id="@+id/shareMedia" style="@style/StudioButton" android:layout_width="0dp"
+                android:layout_weight="1" android:layout_height="wrap_content" android:layout_marginStart="3dp" android:text="Multimédia"/>
+        </LinearLayout>
+        <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:text="Joue les notes puis dis une phrase. Écoute le LIVE sur un autre appareil. Si les notes manquent, essaie l’autre sortie. Seule la voix manque ? Vérifie le micro."/>
+        <Button android:id="@+id/shareChime" style="@style/StudioButton" android:layout_width="match_parent"
+            android:layout_marginTop="8dp" android:layout_height="wrap_content" android:text="Jouer les 3 notes"/>
+        <Button android:id="@+id/shareFull" style="@style/StudioPrimary" android:layout_width="match_parent"
+            android:layout_marginTop="10dp" android:layout_height="wrap_content" android:text="Afficher l’avatar en plein écran"/>
+        <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="Pluthor ne lance pas TikTok. Un appui long sur l’avatar rend les commandes."/>
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:layout_marginTop="14dp" android:layout_marginBottom="12dp" android:background="@color/studio_edge"/>
+        <TextView style="@style/StudioSection" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:text="Avant le LIVE"/>
+        <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:text="Sur Honor, enregistre les 3 notes avec le haut-parleur de la capture activé et son micro coupé. Sélectionne ensuite la vidéo. La première minute est analysée sur le téléphone."/>
+        <Button android:id="@+id/shareInspect" style="@style/StudioButton" android:layout_width="match_parent"
+            android:layout_marginTop="8dp" android:layout_height="wrap_content" android:text="Analyser une capture"/>
+        <Button android:id="@+id/shareClose" style="@style/StudioTab" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_weight="0" android:textSize="14sp" android:text="Retour à la scène"/>
+    </LinearLayout>
+</ScrollView>

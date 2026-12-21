@@ -11,6 +11,9 @@
                 android:layout_width="wrap_content" android:layout_height="wrap_content"
                 android:minWidth="90dp" android:text="Retour"/>
         </LinearLayout>
+        <Button android:id="@+id/voiceApplyLive" style="@style/StudioPrimary"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="10dp" android:text="Utiliser cette voix sur la scène"/>
         <LinearLayout style="@style/StudioGroup" android:padding="12dp">
             <TextView android:id="@+id/voiceNumber" style="@style/StudioSection" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:labelFor="@+id/voicePresets"/>
@@ -84,6 +87,9 @@
                         android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
                         android:layout_marginStart="4dp" android:text="Exporter WAV"/>
                 </LinearLayout>
+                <Button android:id="@+id/voiceSend" style="@style/StudioButton"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp" android:text="Partager mon essai WAV"/>
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:layout_marginTop="8dp" android:orientation="horizontal" android:gravity="center_vertical">
@@ -114,6 +120,8 @@
         <LinearLayout style="@style/StudioGroup" android:padding="12dp">
             <TextView style="@style/StudioSection" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:text="Réglages de la voix" android:layout_marginBottom="10dp"/>
+            <Switch android:id="@+id/voiceClear" style="@style/StudioSwitch"
+                android:text="Parole claire (recommandé en LIVE)"/>
             <TextView android:id="@+id/voiceDepthLabel" style="@style/StudioText"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:labelFor="@+id/voiceDepth"/>

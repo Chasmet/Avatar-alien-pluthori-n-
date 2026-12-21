@@ -52,8 +52,8 @@ public final class TestAmbience {
                 voice+=(double)signal[i]*signal[i];
             }
             for(int i=stop;i<stop+RATE/6;i++)late+=Math.abs(a[i]-b[i]);
-            require(mixed<quiet*.26,"Fond trop présent pendant la parole "+id);
-            require(added<voice*.043,"Parole masquée "+id);
+            require(mixed<quiet*.006,"Fond trop présent pendant la parole "+id);
+            require(added<voice*.003,"Parole masquée "+id);
             require(late>40000,"Réflexions de la voix absentes "+id);
         }
         VoiceAmbience room=new VoiceAmbience();

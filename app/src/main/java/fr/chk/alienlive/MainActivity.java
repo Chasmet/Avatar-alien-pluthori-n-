@@ -27,6 +27,14 @@ public final class MainActivity extends Activity {
     private Button voiceButton,lipMicButton;
     private boolean lipOnlyRequested;
     private boolean voiceRequested=false;
+    static final int VOICE_STUDIO=102, CAPTURE_FILE=103, SAVE_LIVE_CLIP=104;
+    private LiveVoiceClip pendingSave;
+    private LivePanel panel;
+    private Thread inspection;
+    private String inspectionResult;
+    private boolean showPanel;
+    private long checkedSound;
+    private String audioWarning;
     private View controls,header;
     private boolean animateLips=true;
     private volatile FaceCalibration activeCalibration;
@@ -65,14 +73,21 @@ public final class MainActivity extends Activity {
         }
         model3D.setLivePose(lastX,lastY,lastRoll,motion.open,motion.round,motion.wide);
         stage.setMouth(motion.open,motion.round,motion.wide);
+        if(voiceRequested&&voice.isRunning()&&now-checkedSound>=600){
+            checkedSound=now;
+            String warning=LivePanel.warning(this,voice,true);
+            if(full&&warning!=null&&!warning.equals(audioWarning))
+                Toast.makeText(this,warning,Toast.LENGTH_LONG).show();
+            audioWarning=warning;
+        }
         if(!full&&now-lastMeter>=100){
             lastMeter=now;
             if(voice.isRunning()&&voiceRequested){
-                float rms=voice.getOutputLevel();
+                float rms=voice.getSpokenLevel();
                 int db=Math.round(20f*(float)Math.log10(Math.max(.001f,rms)));
                 outputMeter.setProgress(60+db);
                 if(voice.getSpokenLevel()>.003f)lastSignal=now;
-                String msg=now-lastSignal>=2200?"Parle ou vérifie le micro":
+                String msg=audioWarning!=null?audioWarning:now-lastSignal>=2200?"Parle ou vérifie le micro":
                     db<=-55?"Parle pour tester la sortie":voice.voiceName()+"   "+db+" dBFS";
                 if(!msg.contentEquals(audioStatus.getText()))audioStatus.setText(msg);
             }
@@ -96,6 +111,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
+        VoiceSettings.prepare(this);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         stage=findViewById(R.id.alienStage);
         model3D=new Alien3DView(this,new Alien3DView.Status(){
             @Override public void onReady(){
@@ -143,16 +160,7 @@ public final class MainActivity extends Activity {
         renderMode=findViewById(R.id.renderMode);
         lipValue=findViewById(R.id.lipValue);
         lipMeter=findViewById(R.id.lipMeter);
-        findViewById(R.id.buttonLive).setOnClickListener(v->{
-            if(!AlienData.prefs(this).getBoolean("liveHintSeen",false)){
-                new android.app.AlertDialog.Builder(this).setTitle("Plein écran")
-                    .setMessage("Maintiens le doigt sur le personnage ou utilise Retour pour retrouver les commandes. Pour enregistrer la voix transformée, active Voix alien et choisis le son interne seul dans ton enregistreur. Son option micro peut capter ta vraie voix.")
-                    .setPositiveButton("Ouvrir le live",(d,b)->{
-                        AlienData.prefs(this).edit().putBoolean("liveHintSeen",true).apply();
-                        setLive(true);
-                    }).setNegativeButton("Annuler",null).show();
-            }else setLive(true);
-        });
+        findViewById(R.id.buttonLive).setOnClickListener(v->openPanel());
         findViewById(R.id.buttonCalibrate).setOnClickListener(v->
             startActivity(new Intent(this,FaceCalibrationActivity.class).putExtra("quickLips",true)));
         findViewById(R.id.buttonAlien).setOnClickListener(v->openLibrary(false));
@@ -164,7 +172,7 @@ public final class MainActivity extends Activity {
                 voiceRequested=lipOnlyRequested=false;
                 updateAudioButtons();
             }
-            if(!full)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
+            if(!full||!voice.isRunning())Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
         }));
         lipMicButton=findViewById(R.id.buttonLipMic);
         lipMicButton.setOnClickListener(v->{
@@ -172,9 +180,9 @@ public final class MainActivity extends Activity {
             else lipOnlyRequested=true;
             startVoice();
         });
-        voiceButton.setOnClickListener(v->{voiceRequested=!voiceRequested;startVoice();});
-        voiceButton.setOnLongClickListener(v->{startActivity(new Intent(this,VoiceActivity.class));return true;});
-        findViewById(R.id.buttonVoiceMenu).setOnClickListener(v->startActivity(new Intent(this,VoiceActivity.class)));
+        voiceButton.setOnClickListener(v->setSceneVoice(!speaking()));
+        voiceButton.setOnLongClickListener(v->{openStudio();return true;});
+        findViewById(R.id.buttonVoiceMenu).setOnClickListener(v->openStudio());
         findViewById(R.id.buttonSettings).setOnClickListener(v->startActivity(new Intent(this,SettingsActivity.class)));
         model3D.setOnLongClickListener(v->{
             if(full){setLive(false);return true;}
@@ -308,6 +316,89 @@ public final class MainActivity extends Activity {
         model3D.setNaturalModel(selected!=0
                 &&AlienData.prefs(this).getBoolean("naturalModel",true));
     }
+    boolean foreground(){return resumed&&!isFinishing()&&!isDestroyed();}
+    boolean speaking(){return voiceRequested&&voice.isRunning();}
+    void showAvatar(){setLive(true);}
+    void setSceneVoice(boolean enabled){
+        lipOnlyRequested=false;
+        voiceRequested=enabled;
+        startVoice();
+    }
+    private void openStudio(){
+        startActivityForResult(new Intent(this,VoiceActivity.class),VOICE_STUDIO);
+    }
+    void openPanel(){
+        if(panel==null)panel=new LivePanel(this,voice);
+        if(foreground())panel.open();
+    }
+    LivePanel panelForTest(){return panel;}
+    void saveLiveClip(LiveVoiceClip clip){
+        if(clip==null||!clip.done()||clip.frames()==0)return;
+        setSceneVoice(false);
+        pendingSave=clip;
+        Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("audio/wav").putExtra(Intent.EXTRA_TITLE,"Pluthor-Direct.wav");
+        try{startActivityForResult(save,SAVE_LIVE_CLIP);}
+        catch(android.content.ActivityNotFoundException e){
+            pendingSave=null;
+            Toast.makeText(this,"Aucun sélecteur de fichiers disponible.",Toast.LENGTH_LONG).show();
+        }
+    }
+    void chooseCapture(){
+        // Ne pas rouvrir le micro au retour du sélecteur de fichiers.
+        setSceneVoice(false);
+        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("video/*");
+        try{startActivityForResult(pick,CAPTURE_FILE);}
+        catch(android.content.ActivityNotFoundException e){
+            Toast.makeText(this,"Aucun sélecteur vidéo disponible.",Toast.LENGTH_LONG).show();
+        }
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request==VOICE_STUDIO&&result==RESULT_OK){
+            voiceRequested=true;
+            lipOnlyRequested=false;
+            showPanel=true;
+            return;
+        }
+        if(request==SAVE_LIVE_CLIP){
+            LiveVoiceClip selected=pendingSave;
+            pendingSave=null;
+            if(result==RESULT_OK&&data!=null&&data.getData()!=null&&selected!=null){
+                try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){
+                    if(out==null)throw new java.io.IOException();
+                    selected.writeWave(out);
+                    Toast.makeText(this,"WAV enregistré. Tu peux le joindre à ChatGPT.",Toast.LENGTH_LONG).show();
+                }catch(java.io.IOException|RuntimeException e){
+                    Toast.makeText(this,"Impossible d’enregistrer le WAV.",Toast.LENGTH_LONG).show();
+                }
+            }
+            return;
+        }
+        if(request!=CAPTURE_FILE)return;
+        if(result!=RESULT_OK||data==null||data.getData()==null){showPanel=true;return;}
+        android.net.Uri uri=data.getData();
+        if(inspection!=null)inspection.interrupt();
+        Toast.makeText(this,"Analyse du son sur le téléphone…",Toast.LENGTH_SHORT).show();
+        inspection=new Thread(()->{
+            Thread worker=Thread.currentThread();
+            String report=CaptureCheck.inspect(getApplicationContext(),uri);
+            runOnUiThread(()->{
+                if(inspection!=worker||isDestroyed()||isFinishing())return;
+                inspection=null;
+                inspectionResult=report;
+                presentReport();
+            });
+        },"Pluthor-Capture");
+        inspection.start();
+    }
+    private void presentReport(){
+        if(inspectionResult==null||!foreground())return;
+        String report=inspectionResult;
+        inspectionResult=null;
+        new android.app.AlertDialog.Builder(this).setTitle("Son de la capture").setMessage(report)
+            .setPositiveButton("Réglages LIVE",(d,b)->openPanel()).setNegativeButton("Fermer",null).show();
+    }
     private void updateAudioButtons(){
         boolean mic=voice.isRunning(),fx=mic&&voiceRequested;
         voiceButton.setSelected(fx);
@@ -315,6 +406,8 @@ public final class MainActivity extends Activity {
         outputMeter.setVisibility(fx?View.VISIBLE:View.GONE);
         outputMeter.setProgress(0);
         lastSignal=SystemClock.uptimeMillis();
+        checkedSound=0;
+        audioWarning=null;
         audioStatus.setText(fx?"Parle pour tester la sortie":
             mic?"Lèvres seules · sortie audio coupée":"Son coupé · active Voix alien pour parler");
         configureSync(fx);
@@ -345,10 +438,13 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        voice.setAmbience(AlienData.prefs(this).getInt("voiceAmbience",52)/100f);
+        android.content.SharedPreferences prefs=AlienData.prefs(this);
+        boolean solo=prefs.getBoolean("voiceSolo",false);
+        voice.setOutput(solo||prefs.getBoolean("voiceClear",true),prefs.getBoolean("voiceGame",true));
+        voice.setAmbience(solo?0:prefs.getInt("voiceAmbience",VoiceEngine.DEFAULT_AMBIENCE)/100f);
         voice.setPreset(AlienData.prefs(this).getInt("voicePreset",0));
-        voice.setDepth(AlienData.prefs(this).getInt("voiceDepth",75)/100f);
-        voice.setMix(AlienData.prefs(this).getInt("voiceMix",85)/100f);
+        voice.setDepth(solo?.50f:prefs.getInt("voiceDepth",VoiceEngine.DEFAULT_DEPTH)/100f);
+        voice.setMix(solo?0:prefs.getInt("voiceMix",VoiceEngine.DEFAULT_MIX)/100f);
         if(!voice.start(voiceRequested,animateLips)){
             lipOnlyRequested=false;voiceRequested=false;
         }
@@ -409,6 +505,9 @@ public final class MainActivity extends Activity {
         if(!animateLips)lipOnlyRequested=false;
         if(voiceRequested||lipOnlyRequested)startVoice();
         else updateAudioButtons();
+        if(showPanel){showPanel=false;openPanel();}
+        else if(panel!=null)panel.resumeChecks();
+        presentReport();
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
             if(!cameraPermissionPending&&!micPermissionPending
                     &&!AlienData.prefs(this).getBoolean("cameraRefused",false)){
@@ -442,11 +541,17 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onPause(){
         resumed=false;stage.removeCallbacks(lipTicker);
+        if(panel!=null)panel.pauseChecks();
         tracker.stop();motion.reset();clearFace();
         stage.setMouth(0f,0f,0f);
         model3D.setLivePose(.5f,.5f,0f,0f,0f,0f);
         model3D.onPause();voice.stop();super.onPause();
     }
-    @Override protected void onDestroy(){if(voice!=null)voice.stop();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(panel!=null){panel.pauseChecks();panel.dismiss();}
+        if(inspection!=null){inspection.interrupt();inspection=null;}
+        if(voice!=null)voice.stop();
+        super.onDestroy();
+    }
     @Override public void onBackPressed(){if(full)setLive(false);else super.onBackPressed();}
 }

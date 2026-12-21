@@ -30,6 +30,11 @@ public final class StudioTest {
                 assertFalse(a.findViewById(R.id.buttonLipMic).isSelected());
                 assertEquals(View.VISIBLE,a.findViewById(R.id.controlPanel).getVisibility());
                 a.findViewById(R.id.buttonLive).performClick();
+                assertNotNull(a.panelForTest());
+                assertTrue(a.panelForTest().isShowing());
+                assertFalse(a.findViewById(R.id.buttonVoice).isSelected());
+                assertFalse(a.panelForTest().findViewById(R.id.shareRecord).isEnabled());
+                a.panelForTest().findViewById(R.id.shareFull).performClick();
                 assertEquals(View.GONE,a.findViewById(R.id.controlPanel).getVisibility());
                 a.onBackPressed();
                 assertEquals(View.VISIBLE,a.findViewById(R.id.header).getVisibility());

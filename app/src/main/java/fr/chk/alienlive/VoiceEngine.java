@@ -24,9 +24,53 @@ public final class VoiceEngine {
     private static final long STALE_MS=180L;
     private volatile Session active;
     private volatile int preset = 0;
-    private volatile float depth=0.75f, effectMix=0.85f;
-    private volatile float ambience=.52f;
+    static final int DEFAULT_DEPTH=52, DEFAULT_MIX=30, DEFAULT_AMBIENCE=16;
+    private volatile float depth=DEFAULT_DEPTH/100f, effectMix=DEFAULT_MIX/100f;
+    private volatile float ambience=DEFAULT_AMBIENCE/100f;
     private volatile boolean hasSpeech;
+    private boolean clear=true,game=true;
+
+    // La sélection concerne la piste de lecture Android, jamais la source du micro.
+    synchronized void setOutput(boolean clear,boolean game){
+        this.clear=clear;
+        this.game=game;
+    }
+    static AudioAttributes shareAttributes(boolean game){
+        AudioAttributes.Builder a=new AudioAttributes.Builder()
+            .setUsage(game?AudioAttributes.USAGE_GAME:AudioAttributes.USAGE_MEDIA)
+            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC);
+        if(Build.VERSION.SDK_INT>=29)a.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_ALL);
+        return a.build();
+    }
+    LiveVoiceClip beginClip(){
+        Session s=active;
+        if(s==null||!s.running||s.player==null)return null;
+        LiveVoiceClip clip=new LiveVoiceClip();
+        s.clip=clip;
+        return clip;
+    }
+    boolean playCheck(){
+        Session s=active;
+        if(s==null||!s.running||s.player==null)return false;
+        s.checkRequested=true;
+        return true;
+    }
+    // Interrogation hors du thread de rendu audio. Un niveau nul à lui seul
+    // ne distingue pas un silence normal d'une capture suspendue par Android.
+    boolean isSilenced(){
+        Session s=active;
+        if(Build.VERSION.SDK_INT>=29&&s!=null&&s.running){
+            try{
+                android.media.AudioRecordingConfiguration cfg=s.recorder.getActiveRecordingConfiguration();
+                return cfg!=null&&cfg.isClientSilenced();
+            }catch(RuntimeException ignored){ /* La session vient de se terminer. */ }
+        }
+        return false;
+    }
+    boolean missingInput(){
+        Session s=active;
+        return s!=null&&s.running&&s.noInput;
+    }
     public static final String[] PRESETS={
         "Abyssale","Souverain","Annunaki","Spectrale","Androïde","Colosse","Reptilien",
         "Oracle","Ombre","Alien","Sirène","Sentinelle","Chaman","Cristal","Néant"
@@ -78,7 +122,8 @@ public final class VoiceEngine {
     @SuppressWarnings("MissingPermission")
     private boolean start(boolean playback,boolean analyzeLips,short[] sample) {
         Session s=active;
-        if(sample==null && s!=null && s.sample==null && s.running && (s.player!=null)==playback && (s.analyzer!=null)==analyzeLips)return true;
+        if(sample==null && s!=null && s.sample==null && s.running && (s.player!=null)==playback && (s.analyzer!=null)==analyzeLips
+                && (!playback||(s.gameOutput==game&&s.clearMode==clear)))return true;
         if(s!=null)stop(false);
         captured=0;
         hasSpeech=false;
@@ -93,13 +138,9 @@ public final class VoiceEngine {
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(8192,minIn*2));
             if(input.getState()!=AudioRecord.STATE_INITIALIZED){close(input,output,aec);state("Microphone indisponible");return false;}
             if(playback){
-                AudioAttributes.Builder a = new AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH);
-                if(Build.VERSION.SDK_INT>=29) a.setAllowedCapturePolicy(AudioAttributes.ALLOW_CAPTURE_BY_ALL);
                 AudioFormat fmt = new AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
-                output = new AudioTrack(a.build(),fmt,Math.max(BLOCK*4,minOut),AudioTrack.MODE_STREAM,AudioManager.AUDIO_SESSION_ID_GENERATE);
+                output = new AudioTrack(shareAttributes(game),fmt,Math.max(BLOCK*4,minOut),AudioTrack.MODE_STREAM,AudioManager.AUDIO_SESSION_ID_GENERATE);
                 if(output.getState()!=AudioTrack.STATE_INITIALIZED){close(input,output,aec);state("Sortie audio indisponible");return false;}
             }
             if(playback)aec=echoCanceler(input);
@@ -143,7 +184,11 @@ public final class VoiceEngine {
         volatile long lastAudioAt;
         volatile float level,outputLevel,spokenLevel;
         final VoiceAmbience environment;
+        final boolean gameOutput=game,clearMode=clear;
         final AlienVoiceProcessor effect;
+        final ClearLiveVoice spokenVoice;
+        volatile boolean checkRequested,noInput;
+        volatile LiveVoiceClip clip;
         final short[] sample;
         final AcousticEchoCanceler aec;
 
@@ -151,8 +196,10 @@ public final class VoiceEngine {
             super("CHK-Voice-FX");
             recorder=input;player=output;this.sample=sample;this.aec=aec;
             analyzer=analyzeLips?new WLipSync(SAMPLE_RATE):null;
-            effect=player==null&&sample==null?null:new AlienVoiceProcessor();
-            environment=effect!=null?new VoiceAmbience():null;
+            boolean render=player!=null||sample!=null;
+            effect=render&&!clearMode?new AlienVoiceProcessor():null;
+            spokenVoice=render&&clearMode?new ClearLiveVoice():null;
+            environment=render?new VoiceAmbience():null;
         }
 
         @Override public void run(){
@@ -160,11 +207,11 @@ public final class VoiceEngine {
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
                 short[] in=new short[BLOCK];
-                short[] out=effect==null?null:new short[BLOCK];
+                short[] out=environment==null?null:new short[BLOCK];
                 long silentSamples=0L;
-                int filled=0,voiced=0;
+                int filled=0,voiced=0,checkOffset=-1;
                 // Le test saute la latence de la fenêtre pour conserver sa durée exacte.
-                int skip=sample==null?0:AlienVoiceProcessor.LATENCY_SAMPLES;
+                int skip=sample==null?0:(clearMode?ClearLiveVoice.LATENCY_SAMPLES:AlienVoiceProcessor.LATENCY_SAMPLES);
                 while(running){
                     error="Enregistrement interrompu";
                     int count=recorder.read(in,0,in.length);
@@ -184,11 +231,12 @@ public final class VoiceEngine {
                     }
                     float measured=(float)Math.sqrt(energy/count);
                     level+=(measured-level)*(measured>level?.52f:.18f);
-                    if(effect!=null){
+                    if(environment!=null){
                         // Une seule sélection par bloc. Jamais de retour du fond sonore
                         // vers l’analyse des lèvres ou le détecteur de parole.
                         int profile=preset;
-                        effect.process(in,out,count,profile,depth,effectMix);
+                        if(clearMode)spokenVoice.process(in,out,count,profile,depth,effectMix);
+                        else effect.process(in,out,count,profile,depth,effectMix);
                         float before=0;
                         for(int i=0;i<count;i++){
                             float v=out[i]/32768f;
@@ -201,6 +249,12 @@ public final class VoiceEngine {
                             if(voiced>=SAMPLE_RATE/16&&active==this)hasSpeech=true;
                         }
                         environment.mix(out,count,profile,ambience);
+                        // Le repère sonne sur la même piste que le direct. Il ne
+                        // déclenche ni les lèvres ni la détection de parole.
+                        if(checkRequested){checkRequested=false;checkOffset=0;}
+                        if(checkOffset>=0)checkOffset=LiveCheck.mix(out,count,checkOffset,SAMPLE_RATE);
+                        LiveVoiceClip tap=clip;
+                        if(tap!=null&&!tap.done())tap.accept(out,count,speech);
                         float total=0f;
                         for(int i=0;i<count;i++){
                             float v=out[i]/32768f;
@@ -219,8 +273,7 @@ public final class VoiceEngine {
                         }
                     }
                     silentSamples=measured<.00030f?silentSamples+count:0L;
-                    if(sample==null && silentSamples>=SAMPLE_RATE*3L && silentSamples-count<SAMPLE_RATE*3L)
-                        state("Aucun son du micro. Vérifie si une autre application l'utilise.");
+                    noInput=silentSamples>=SAMPLE_RATE*3L;
                     if(player!=null){
                         error="Lecture audio interrompue";
                         int written=0;
@@ -236,6 +289,8 @@ public final class VoiceEngine {
             } finally {
                 boolean interrupted=running;
                 running=false;
+                LiveVoiceClip tap=clip;
+                if(tap!=null)tap.finish();
                 close(recorder,player,aec);
                 if(interrupted&&active==this&&error!=null)state(error);
             }
@@ -248,6 +303,7 @@ public final class VoiceEngine {
         active=null;
         if(s==null)return;
         s.running=false;
+        if(s.clip!=null)s.clip.finish();
         try{s.recorder.stop();}catch(RuntimeException ignored){}
         if(s.player!=null)try{s.player.pause();s.player.flush();}catch(RuntimeException ignored){}
         if(s!=Thread.currentThread()){

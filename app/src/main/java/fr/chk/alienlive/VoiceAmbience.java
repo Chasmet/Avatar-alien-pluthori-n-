@@ -429,16 +429,19 @@ final class VoiceAmbience {
             }else transition=Math.min(1,transition+.0011f);
             strength+=(amount-strength)*.002f;
             float input=pcm[i]/32768f;
-            float loud=unit((Math.abs(input)-.004f)*20);
-            if(loud>duck){duck+=.013f*(loud-duck);hold=4600;}
+            // Réagir aussi aux consonnes douces. Conserver la réduction entre deux
+            // syllabes puis faire revenir le fond sur une longue expiration.
+            float loud=unit((Math.abs(input)-.0025f)*72);
+            if(loud>duck){duck+=.026f*(loud-duck);hold=RATE/4;}
             else if(hold>0)hold--;
-            else duck*=.999914f;
+            else duck*=.99995f;
             float event=events();
             float bed=(atmosphere()+event)*space.level;
             // Une seule pièce pour la voix et les événements. Le bruit permanent
             // n'entretient pas le réseau, le retour ne revient jamais à l'entrée.
             float response=room.next(input+event*space.level,space);
-            float wet=bed*(1-.73f*duck)+response*space.wet*(1-.39f*duck);
+            // À pleine réduction, fond à -26 dB, réflexions à -18 dB.
+            float wet=bed*(1-.95f*duck)+response*space.wet*(1-.875f*duck);
             float y=input+wet*strength*transition;
             float magnitude=Math.abs(y);
             if(magnitude>.82f)y=Math.copySign(.82f+.15f*(magnitude-.82f)/(.15f+magnitude-.82f),y);

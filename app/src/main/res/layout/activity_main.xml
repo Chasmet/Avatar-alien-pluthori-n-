@@ -16,7 +16,7 @@
         <Button android:id="@+id/buttonLive" style="@style/StudioPrimary" android:layout_width="wrap_content"
             android:layout_height="wrap_content" android:drawableLeft="@drawable/studio_expand" android:drawablePadding="6dp"
             android:paddingLeft="15dp" android:paddingRight="15dp"
-            android:text="Live" android:contentDescription="Live en plein écran. Appui long ou retour pour quitter."/>
+            android:text="Live" android:contentDescription="Préparer le son du LIVE et le plein écran."/>
     </LinearLayout>
     <FrameLayout android:id="@+id/stageFrame" android:layout_width="match_parent"
         android:layout_height="0dp" android:layout_weight="1">
@@ -61,7 +61,7 @@
                 <ProgressBar android:id="@+id/outputMeter" style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="104dp" android:layout_height="10dp" android:layout_marginLeft="8dp"
                     android:visibility="gone" android:max="60" android:progressTint="@color/studio_accent"
-                    android:contentDescription="Niveau de la voix transformée"/>
+                    android:contentDescription="Niveau de la parole transformée, sans ambiance"/>
             </LinearLayout>
             <TextView android:id="@+id/faceDiagnostics" style="@style/StudioHint" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:visibility="gone" android:padding="10dp"
