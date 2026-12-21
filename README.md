@@ -36,15 +36,39 @@ La calibration mesure une médiane sur au moins cinq images réparties sur 350 m
 
 ## Tester et enregistrer la voix
 
-Dans **Voix**, choisis un des huit timbres. Commence par **Pluthor — voix abyssale**, profondeur 75 % et texture robotique 85 %. **Tester ma voix · 6 s** fonctionne sans casque. Vérifie que les deux niveaux bougent. Après la prise, le micro s’arrête et le studio lit la voix traitée. L’essai reste en mémoire pendant la session du studio. **Exporter WAV** enregistre uniquement le résultat transformé dans le fichier de ton choix.
+Les quinze profils ont chacun un timbre et une ambiance indépendante du décor. Ils n’utilisent aucune piste de retour de la voix brute. Le vocodeur analyse la mélodie relative de la phrase, la répartition des fréquences et les consonnes. Les mots, le rythme et l’accent peuvent encore permettre de reconnaître une personne.
 
-Le vocodeur local analyse l’énergie par bande de fréquences et produit une nouvelle voix à partir d’une excitation synthétique, avec un renfort des consonnes et une limitation des crêtes. Le curseur de texture règle la coloration robotique. Même au minimum, le vocodeur ne mélange aucune piste de voix naturelle. L’ancien profil de contrôle est remplacé par **Androïde**. Les mots, le rythme et l’accent peuvent encore permettre de reconnaître une personne.
+| Voix | Ambiance sonore |
+| --- | --- |
+| Abyssale | Profondeurs et sonar |
+| Souverain | Chœur du temple |
+| Annunaki | Réacteurs orbitaux |
+| Spectrale | Vent spectral |
+| Androïde | Passerelle radio |
+| Colosse | Roches et grondements |
+| Reptilien | Jungle nocturne |
+| Oracle | Carillons du sanctuaire |
+| Ombre | Grotte et gouttes |
+| Alien | Signaux extraterrestres |
+| Sirène | Vagues lointaines |
+| Sentinelle | Radar et servomoteurs |
+| Chaman | Percussions rituelles |
+| Cristal | Résonances de cristal |
+| Néant | Nappes cosmiques |
+
+1. Dans **Voix**, utilise les flèches ou ouvre la liste. Commence par **Abyssale** avec profondeur à 75 %, texture vocale à 85 % et ambiance à 52 %.
+2. **Écouter l’ambiance · 6 s** fonctionne sans micro. Règle le niveau du fond séparément. À 0 %, l’ambiance et ses réflexions sont coupées. Le fond baisse automatiquement pendant la parole.
+3. **Tester ma voix · 6 s** lit la prise après avoir coupé le micro. **Exporter WAV** enregistre le mélange transformé et son ambiance à 44,1 kHz. La préécoute du fond seul ne remplace pas l’essai vocal en mémoire.
 
 Sur la scène, branche un casque et active **Voix alien**. Vérifie le niveau de sortie avant de passer en plein écran. Pour filmer, choisis le son interne seul si ton enregistreur d’écran le permet. L’option micro de l’enregistreur peut reprendre ta voix naturelle. Pluthor ne remplace pas l’entrée micro des autres applications. Fais un essai court et réécoute-le avant la diffusion.
 
 ## Décors animés
 
-Les anneaux d’Iris, la porte de Vanta et les abysses de Nacre occupent les trois premières cartes de **Décors**. Les identifiants historiques et le décor personnel restent inchangés. Le mode économie de batterie réduit les effets animés.
+Les 30 nouvelles scènes occupent les premières cartes de **Décors**. Les dix anciens lieux restent accessibles dans **Classiques**, avec une entrée personnalisée. Les filtres de la galerie permettent de parcourir les univers et **Repérer** retrouve le choix actif. Touche le nom du décor sur la scène pour le regarder sans avatar en plein écran. Un second toucher ou Retour rétablit la scène.
+
+Les décors sont des images verticales originales à l’aspect photographique, avec des couches animées calculées sur l’appareil. Le cadrage conserve le point d’intérêt entre le mode studio et le plein écran. L’animation de la météo est une simulation locale en temps réel, sans service de prévision ni géolocalisation. Par exemple, Mars présente du sable en suspension, la Lune des impacts et le cockpit des variations des réacteurs.
+
+Dans **Réglages**, active **Animer la météo**, puis choisis **Météo évolutive**. Le mode automatique modifie l’intensité au fil des secondes. Les autres modes imposent une intensité adaptée à chaque lieu. Le mode économie réduit la quantité de particules et la fréquence de dessin.
 
 ## Synchronisation et modèles
 
@@ -54,7 +78,7 @@ Le modèle Alpha d’origine et les cinq GLB HD conservent leurs textures. Les p
 
 ## Compilation et vérification
 
-Utiliser Java 17, Gradle 8.7 et Android SDK 34. Pour régénérer les sept décors, exécuter `python3 tools/generate_live_scenes.py` dans un environnement avec Pillow 11.3.0 et NumPy 2.3.5. Le workflow [Android](.github/workflows/android.yml) génère et vérifie les ressources puis lance les tests de l’émulateur.
+Utiliser Java 17, Gradle 8.7 et Android SDK 34. Les 30 fonds de la série scene_live sont inclus dans le dépôt. Pour régénérer les sept anciens décors procéduraux, exécuter `python3 tools/generate_live_scenes.py` dans un environnement avec Pillow 11.3.0 et NumPy 2.3.5. Le workflow [Android](.github/workflows/android.yml) génère et vérifie les ressources puis lance les tests de l’émulateur.
 
 ```bash
 bash tools/check_lips.sh

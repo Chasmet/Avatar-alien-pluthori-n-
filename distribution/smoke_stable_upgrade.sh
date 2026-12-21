@@ -11,9 +11,9 @@ adb shell am start -W -n "$package/.MainActivity"
 sleep 3
 uid_before=$(adb shell pm list packages -U "$package" | tr -d '\r')
 test -n "$uid_before"
-adb install -r -g "$RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.42.apk"
+adb install -r -g "$RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.44.apk"
 test "$uid_before" = "$(adb shell pm list packages -U "$package" | tr -d '\r')"
-adb shell dumpsys package "$package" | grep -F "versionName=0.6.42"
+adb shell dumpsys package "$package" | grep -F "versionName=0.6.44"
 adb shell am start -W -n "$package/.MainActivity"
 sleep 4
 adb shell pidof "$package"
@@ -28,4 +28,4 @@ adb shell pidof "$package"
 adb shell dumpsys activity activities | grep -E "mResumedActivity.*fr[.]chk[.]alienlive/.*MainActivity"
 adb exec-out screencap -p > "$RUNNER_TEMP/pluthor-screen.png"
 test -s "$RUNNER_TEMP/pluthor-screen.png"
-echo "Mise à jour stable 0.6.9 puis 0.6.42 vers $name, UID conservé et activité principale au premier plan."
+echo "Mise à jour stable 0.6.9 puis 0.6.44 vers $name, UID conservé et activité principale au premier plan."

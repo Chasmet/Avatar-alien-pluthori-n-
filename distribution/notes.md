@@ -1,11 +1,11 @@
 ## Pluthor · Sync 30 Numérique
 
-**Voix** — Huit timbres de synthèse sans mélange avec le son du micro. Dans **Voix → Tester ma voix · 6 s**, parle après avoir lancé l’essai. Le micro se coupe avant la lecture. Tu peux réécouter la prise ou exporter la voix transformée en WAV.
+**15 voix extraterrestres et 15 ambiances sonores indépendantes du décor.** Ouvre **Voix**, sélectionne par exemple **Abyssale**, **Ombre** ou **Alien**, puis touche **Écouter l’ambiance · 6 s**. Tu peux écouter le fond seul sans autoriser le micro, régler son volume ou le couper. Il baisse automatiquement pendant la parole. **Tester ma voix · 6 s** permet de vérifier le mélange avant le direct ou l’export WAV.
 
-**En direct** — Mets un casque et active **Voix alien**. Vérifie que le niveau de sortie bouge. **Lèvres seules** anime le personnage en silence. Pour une capture d’écran avec la voix transformée, sélectionne uniquement le son interne si ton enregistreur le permet. Son option micro risque de capter ta voix naturelle. Une transformation de timbre ne garantit pas l’anonymat.
+**30 nouveaux décors animés.** Découvre le cockpit du vaisseau, Mars, la Lune, les mondes océaniques, les cités et les jungles. Les nuages, les fumées, les reflets et les particules évoluent selon le lieu. Touche le nom du décor sur la scène pour le voir seul en plein écran. Touche de nouveau l’écran pour revenir.
 
-**Lèvres** — Le calibrage guidé contrôle le repos, l’ouverture et le retour au repos. Le visage est agrandi pour placer les repères du GLB. Les commissures et l’intérieur de la bouche suivent davantage la forme des lèvres.
+Dans **Réglages**, active **Animer la météo** et choisis **Météo évolutive**. La simulation fonctionne hors ligne. Le mode économie allège les effets.
 
-**Décors** — Les anneaux d’Iris, la porte de Vanta et les abysses de Nacre apparaissent en tête de galerie. Le décor personnel garde son emplacement.
+Pour le direct, mets un casque, active **Voix alien** puis vérifie le niveau. Si tu filmes l’écran, choisis le son interne seul dans l’enregistreur quand il le permet. Son micro peut reprendre ta voix d’origine. La transformation ne garantit pas l’anonymat.
 
-Installe l’APK sur la version stable existante. Garde les données et les GLB sur ton téléphone.
+Installe l’APK sur ta version stable existante en gardant tes données et tes GLB.
