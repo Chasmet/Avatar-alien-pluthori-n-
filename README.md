@@ -20,11 +20,11 @@ Utiliser des GLB 2.0 autonomes, de face, axe vertical +Y, regard vers +Z, jusqu�
 ## Régler les lèvres avant un live
 
 1. Dans **Avatars**, choisis le personnage. Le badge de la scène indique le rendu 2D ou 3D.
-2. Appuie sur **Calibrer**. Regarde la caméra de face, ferme les lèvres et touche **1. Au repos**. Garde la pose jusqu’à la fin de la mesure.
-3. Ouvre la bouche, touche **2. Ouverte**, puis parle pour contrôler le résultat. Appuie sur **Enregistrer pour cet avatar**.
-4. Si tu veux ajouter l’analyse des voyelles, touche **Micro coupé**. Le bouton affiche **Micro actif**. L’effet vocal est facultatif. Mets un casque avant d’écouter le retour.
-5. Ouvre **Réglages** pour affiner la sensibilité et le profil. Pour le rap, commence par **Rapide** et un retard de **0 ms**. Si tu entends le son après le mouvement, ajoute 10 ms à la fois.
-6. Appuie sur **Live** pour masquer les commandes. Un appui long sur la scène ou le bouton Retour les réaffiche. Lance le partage d’écran dans l’application de diffusion.
+2. Choisis **Calibrer → Calibrage guidé**. Regarde la caméra de face, ferme les lèvres sans serrer, dis « aaa » puis referme la bouche. Attends que chaque étape soit validée avant de passer à la suivante.
+3. Vérifie le résultat et touche **Enregistrer pour cet avatar**. Le calibrage manuel au repos et bouche ouverte reste disponible.
+4. Si tu veux ajouter l’analyse des voyelles sans produire de son, touche **Lèvres seules**. Pour parler, utilise **Voix alien**.
+5. Ouvre **Réglages** pour affiner la sensibilité et le profil. Pour le rap, commence par **Rapide** et un retard de **0 ms**. Avec le vocodeur, cette valeur compense ses 23 ms de traitement. Un retard manuel remplace la compensation automatique. Si ton casque est en retard, essaie 30 ms, puis augmente par pas de 10 ms.
+6. Appuie sur **Live** pour masquer les commandes. Un appui long sur la scène ou le bouton Retour les réaffiche.
 
 | Profil | Usage conseillé |
 | --- | --- |
@@ -34,6 +34,18 @@ Utiliser des GLB 2.0 autonomes, de face, axe vertical +Y, regard vers +Z, jusqu�
 
 La calibration mesure une médiane sur au moins cinq images réparties sur 350 ms ou plus. Elle rejette les poses instables ou sans séparation suffisante entre repos et ouverture. Elle garde les réglages existants si la mesure échoue.
 
+## Tester et enregistrer la voix
+
+Dans **Voix**, choisis un des huit timbres. Commence par **Pluthor — voix abyssale**, profondeur 75 % et texture robotique 85 %. **Tester ma voix · 6 s** fonctionne sans casque. Vérifie que les deux niveaux bougent. Après la prise, le micro s’arrête et le studio lit la voix traitée. L’essai reste en mémoire pendant la session du studio. **Exporter WAV** enregistre uniquement le résultat transformé dans le fichier de ton choix.
+
+Le vocodeur local analyse l’énergie par bande de fréquences et produit une nouvelle voix à partir d’une excitation synthétique, avec un renfort des consonnes et une limitation des crêtes. Le curseur de texture règle la coloration robotique. Même au minimum, le vocodeur ne mélange aucune piste de voix naturelle. L’ancien profil de contrôle est remplacé par **Androïde**. Les mots, le rythme et l’accent peuvent encore permettre de reconnaître une personne.
+
+Sur la scène, branche un casque et active **Voix alien**. Vérifie le niveau de sortie avant de passer en plein écran. Pour filmer, choisis le son interne seul si ton enregistreur d’écran le permet. L’option micro de l’enregistreur peut reprendre ta voix naturelle. Pluthor ne remplace pas l’entrée micro des autres applications. Fais un essai court et réécoute-le avant la diffusion.
+
+## Décors animés
+
+Les anneaux d’Iris, la porte de Vanta et les abysses de Nacre occupent les trois premières cartes de **Décors**. Les identifiants historiques et le décor personnel restent inchangés. Le mode économie de batterie réduit les effets animés.
+
 ## Synchronisation et modèles
 
 Le suivi Honor utilise MediaPipe sur les appareils compatibles et ML Kit en secours. La variante Compat propose une estimation simplifiée. La caméra commande les fermetures de lèvres. Le micro analyse les voyelles toutes les 16 ms et peut prendre le relais lorsque le visage sort du cadre. Cette cadence décrit le traitement du signal. Le délai jusqu’à l’écran dépend aussi de la caméra, du calcul, de la sortie audio et de l’affichage.
@@ -42,7 +54,7 @@ Le modèle Alpha d’origine et les cinq GLB HD conservent leurs textures. Les p
 
 ## Compilation et vérification
 
-Utiliser Java 17, Gradle 8.7 et Android SDK 34. Le workflow [Android](.github/workflows/android.yml) génère et vérifie les ressources puis lance les tests de l’émulateur.
+Utiliser Java 17, Gradle 8.7 et Android SDK 34. Pour régénérer les sept décors, exécuter `python3 tools/generate_live_scenes.py` dans un environnement avec Pillow 11.3.0 et NumPy 2.3.5. Le workflow [Android](.github/workflows/android.yml) génère et vérifie les ressources puis lance les tests de l’émulateur.
 
 ```bash
 bash tools/check_lips.sh

@@ -1,11 +1,11 @@
-## Pluthor · Suivi du visage et modèles GLB
+## Pluthor · Sync 30 Numérique
 
-- Le suivi caméra stabilise les mouvements, recherche les petits visages avec un cadrage plus serré et passe au second détecteur en cas de perte persistante.
-- Les mouvements de la bouche, des yeux et du cou sont calculés autour des repères du visage, indépendamment de la longueur du buste.
-- **Avatars → + GLB** accepte plusieurs fichiers à la fois. Les modèles apparaissent en tête de la galerie. Les miniatures sont créées après ouverture. Chaque modèle peut être renommé.
-- **Calibrer → Repères du GLB** permet de vérifier les points, les déplacer, les redétecter et tester les expressions sans caméra.
-- Les anciens exports CHK v1 utilisent le mouvement corrigé de la bouche et des paupières. Les GLB d’origine restent intacts.
+**Voix** — Huit timbres de synthèse sans mélange avec le son du micro. Dans **Voix → Tester ma voix · 6 s**, parle après avoir lancé l’essai. Le micro se coupe avant la lecture. Tu peux réécouter la prise ou exporter la voix transformée en WAV.
 
-Installe cette mise à jour par-dessus la version stable sans la désinstaller. Les modèles et réglages restent dans l’application. La préversion est indépendante.
+**En direct** — Mets un casque et active **Voix alien**. Vérifie que le niveau de sortie bouge. **Lèvres seules** anime le personnage en silence. Pour une capture d’écran avec la voix transformée, sélectionne uniquement le son interne si ton enregistreur le permet. Son option micro risque de capter ta voix naturelle. Une transformation de timbre ne garantit pas l’anonymat.
 
-Les modèles sans paupières articulées gardent un clignement approximatif. Pour un modèle non reconnu, place les trois repères avant de lancer le direct.
+**Lèvres** — Le calibrage guidé contrôle le repos, l’ouverture et le retour au repos. Le visage est agrandi pour placer les repères du GLB. Les commissures et l’intérieur de la bouche suivent davantage la forme des lèvres.
+
+**Décors** — Les anneaux d’Iris, la porte de Vanta et les abysses de Nacre apparaissent en tête de galerie. Le décor personnel garde son emplacement.
+
+Installe l’APK sur la version stable existante. Garde les données et les GLB sur ton téléphone.
