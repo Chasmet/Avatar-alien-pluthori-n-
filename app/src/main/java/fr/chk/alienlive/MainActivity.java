@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
+import android.widget.ProgressBar;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.TextView;
@@ -31,29 +33,55 @@ public final class MainActivity extends Activity {
     private boolean full=false;
     private TextView status,faceDiagnostics;
     private String engineName="Suivi facial";
-    private float lastPitchDegrees=0f,eyeLeftOpen=-1f,eyeRightOpen=-1f,smileConfidence=-1f;
-    private long lastFaceDiagnostic=0L,lastMeasurementText=0L;
-    private boolean mouthMeasured;
-    private float trackedMouth=0f,lastX=.5f,lastY=.5f,lastRoll=0f;
-    private long lastFaceMouthAt=0L;
-    private final android.os.Handler lipHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private TextView characterName,sceneName,renderMode,lipValue;
+    private ProgressBar lipMeter;
+    private float lastPitchDegrees, trackedMouth,cameraRound,cameraWide,lastX=.5f,lastY=.5f,lastRoll;
+    private long lastFaceMouthAt,frameTime,lastMeasurementText,lastFrame,lastMeter,lastScene;
+    private boolean mouthMeasured,resumed,saver,micPermissionPending,cameraPermissionPending;
+    private final LipMotion motion=new LipMotion();
     private final Runnable lipTicker=new Runnable(){
         @Override public void run(){
-            WLipSync.Pose spoken=voice.lipPose();
-            float audioMouth=spoken.open;
-            FaceCalibration cal=activeCalibration;
-            float voiceForGlb=cal==null?audioMouth:cal.mouth(audioMouth);
-            stage.setVoiceMouth(animateLips?audioMouth:0f);
-            boolean recent=lastFaceMouthAt!=0 && android.os.SystemClock.uptimeMillis()-lastFaceMouthAt<450L;
-            if(!recent && lastFaceMouthAt!=0)clearFace();
-            float mouth=recent?(mouthMeasured?trackedMouth:Math.max(trackedMouth,voiceForGlb*.55f)):voiceForGlb;
-            float detailGain=!animateLips?0f:recent&&mouthMeasured?Math.min(1f,trackedMouth*7f)*.55f:1f;
-            model3D.setSpokenShape(spoken.round*detailGain,spoken.wide*detailGain);
-            stage.setSpokenShape(spoken.round*detailGain,spoken.wide*detailGain);
-            model3D.setPose(lastX,lastY,lastRoll,animateLips?mouth:0f);
-            lipHandler.postDelayed(this,33L);
+            if(!resumed)return;
+            long now=SystemClock.uptimeMillis();
+            if(lastFrame==0||now-lastFrame>=(saver?30L:14L)){
+                lastFrame=now;
+                updateMotion(now);
+            }
+            stage.postOnAnimation(this);
         }
     };
+    private void updateMotion(long now){
+        if(lastFaceMouthAt!=0&&now-lastFaceMouthAt>=LipMotion.FACE_TIMEOUT){
+            clearFace();
+            status.setText("Visage hors cadre");
+        }
+        WLipSync.Pose spoken=voice.lipPose();
+        if(animateLips){
+            motion.update(now,lastFaceMouthAt,mouthMeasured,trackedMouth,cameraRound,cameraWide,
+                voice.lastLipAt(),activeCalibration.audioMouth(spoken.open),
+                spoken.round,spoken.wide,spoken.confidence);
+        }
+        model3D.setLivePose(lastX,lastY,lastRoll,motion.open,motion.round,motion.wide);
+        stage.setMouth(motion.open,motion.round,motion.wide);
+        if(!full&&now-lastMeter>=100){
+            lastMeter=now;
+            int value=Math.round(motion.open*100f);
+            if(lipMeter.getProgress()!=value||!animateLips){
+                lipMeter.setProgress(value);
+                lipValue.setText(animateLips?value+" %":"—");
+            }
+            if(lastFaceMouthAt!=0||voice.isRunning()){
+                String input=lastFaceMouthAt!=0?engineName:"";
+                if(voice.isRunning()&&animateLips)input+=(input.isEmpty()?"Micro seul":" + micro");
+                if(!spoken.vowel.isEmpty())input+="  ·  "+spoken.vowel;
+                if(!input.isEmpty()&&!input.contentEquals(status.getText()))status.setText(input);
+            }
+            if(now-lastScene>=1600){
+                lastScene=now;
+                sceneName.setText(stage.sceneName());
+            }
+        }
+    }
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         setContentView(R.layout.activity_main);
@@ -62,7 +90,7 @@ public final class MainActivity extends Activity {
             @Override public void onReady(){model3DReady=true;sync3DMode();}
             @Override public void onError(String message){
                 model3DReady=false;sync3DMode();
-                if(status!=null)status.setText(message+" — retour à l'avatar 2D");
+                if(status!=null)Toast.makeText(MainActivity.this,message+" · Retour au portrait",Toast.LENGTH_LONG).show();
             }
         });
         android.widget.FrameLayout frame=findViewById(R.id.stageFrame);
@@ -74,15 +102,40 @@ public final class MainActivity extends Activity {
         header=findViewById(R.id.header);
         status=findViewById(R.id.status);
         faceDiagnostics=findViewById(R.id.faceDiagnostics);
-        findViewById(R.id.buttonLive).setOnClickListener(v->setLive(true));
+        characterName=findViewById(R.id.characterName);
+        sceneName=findViewById(R.id.sceneName);
+        renderMode=findViewById(R.id.renderMode);
+        lipValue=findViewById(R.id.lipValue);
+        lipMeter=findViewById(R.id.lipMeter);
+        findViewById(R.id.buttonLive).setOnClickListener(v->{
+            if(!AlienData.prefs(this).getBoolean("liveHintSeen",false)){
+                new android.app.AlertDialog.Builder(this).setTitle("Plein écran")
+                    .setMessage("Les commandes vont disparaître. Maintiens le doigt sur le personnage ou utilise Retour pour les retrouver. Le partage d’écran se lance dans ton appli de diffusion.")
+                    .setPositiveButton("Ouvrir le live",(d,b)->{
+                        AlienData.prefs(this).edit().putBoolean("liveHintSeen",true).apply();
+                        setLive(true);
+                    }).setNegativeButton("Annuler",null).show();
+            }else setLive(true);
+        });
+        findViewById(R.id.buttonCalibrate).setOnClickListener(v->
+            startActivity(new Intent(this,FaceCalibrationActivity.class).putExtra("quickLips",true)));
         findViewById(R.id.buttonAlien).setOnClickListener(v->openLibrary(false));
         findViewById(R.id.buttonScene).setOnClickListener(v->openLibrary(true));
         voiceButton=findViewById(R.id.buttonVoice);
         voice=new VoiceEngine(message->runOnUiThread(()->{
-            if(!isFinishing()) Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
+            if(!resumed||isFinishing())return;
+            if(!voice.isRunning()){
+                voiceRequested=lipOnlyRequested=false;
+                updateAudioButtons();
+            }
+            if(!full)Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
         }));
         lipMicButton=findViewById(R.id.buttonLipMic);
-        lipMicButton.setOnClickListener(v->{lipOnlyRequested=!lipOnlyRequested;startVoice();});
+        lipMicButton.setOnClickListener(v->{
+            if(voice.isRunning())voiceRequested=lipOnlyRequested=false;
+            else lipOnlyRequested=true;
+            startVoice();
+        });
         voiceButton.setOnClickListener(v->{voiceRequested=!voiceRequested;startVoice();});
         voiceButton.setOnLongClickListener(v->{startActivity(new Intent(this,VoiceActivity.class));return true;});
         findViewById(R.id.buttonVoiceMenu).setOnClickListener(v->startActivity(new Intent(this,VoiceActivity.class)));
@@ -97,32 +150,31 @@ public final class MainActivity extends Activity {
         });
         tracker=new FaceTracker(this,new FaceTracker.Listener(){
             @Override public void onEngine(String name){engineName=name;status.setText("Suivi facial • "+name);}
-            @Override public void onGaze(float x,float y){model3D.setGaze(x,y);stage.setGaze(x,y);}
+            @Override public void onFrameTime(long uptimeMs){frameTime=uptimeMs;}
+            @Override public void onLipWidth(float stretch){cameraWide=stretch;}
+            @Override public void onGaze(float x,float y){
+                model3D.setGaze(x,y);
+                stage.setGaze(activeCalibration.gaze(x),activeCalibration.gaze(y));
+            }
             @Override public void onPose(float x,float y,float roll,float mouth){
                 runOnUiThread(()->{
-                    stage.updatePose(x,y,roll,mouth);
+                    if(!resumed)return;
+                    stage.updateHead(x,y,roll);
                     lastX=x;lastY=y;lastRoll=roll;
                     FaceCalibration cal=activeCalibration;
-                    trackedMouth=cal==null?mouth:cal.mouth(mouth);
-                    lastFaceMouthAt=android.os.SystemClock.uptimeMillis();
-                    model3D.setPose(x,y,roll,animateLips?trackedMouth:0f);
-                    long now=android.os.SystemClock.uptimeMillis();
-                    if(now-lastFaceDiagnostic>650L){
-                        lastFaceDiagnostic=now;
-                        String shape=voice.lipPose().vowel;
-                        status.setText(engineName+" • lèvres "+(int)(stage.getMouthLevel()*100)+" %"+
-                            (shape.isEmpty()?"":" • wLipSync "+shape));
-                    }
+                    trackedMouth=cal.mouth(mouth);
+                    lastFaceMouthAt=frameTime>0?frameTime:SystemClock.uptimeMillis();
                 });
             }
             @Override public void onExpression(float yaw,float pitch,float leftBlink,float rightBlink){
                 runOnUiThread(()->{
-                    stage.updateExpression(yaw,pitch,leftBlink,rightBlink);
+                    if(!resumed)return;
                     lastPitchDegrees=pitch*28f;
                     FaceCalibration cal=activeCalibration;
                     float l=cal==null?leftBlink:cal.blink(leftBlink);
                     float r=cal==null?rightBlink:cal.blink(rightBlink);
                     if(cal!=null&&!cal.independentEyes){float both=(l+r)*.5f;l=both;r=both;}
+                    stage.updateExpression(cal.head(yaw),cal.head(cal.reverseVertical?-pitch:pitch),l,r);
                     model3D.setExpression(cal==null?yaw:cal.head(yaw),
                         cal==null?pitch:cal.head(pitch),l,r);
                 });
@@ -130,8 +182,9 @@ public final class MainActivity extends Activity {
             @Override public void onCheeksAndLips(float left,float right,float pucker,boolean lipContours){
                 runOnUiThread(()->{
                     mouthMeasured=lipContours;
-                    stage.setCheeksAndLips(left,right,pucker,lipContours);
-                    model3D.setCheeksAndLips(animateLips?left:0f,animateLips?right:0f,animateLips?pucker:0f);
+                    cameraRound=pucker;
+                    stage.setCheeksAndLips(left,right,0f,lipContours);
+                    model3D.setCheeksAndLips(animateLips?left:0f,animateLips?right:0f,0f);
                 });
             }
             @Override public void onLipCorners(float left,float right,float slide){
@@ -140,7 +193,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onFacialMeasurements(float leftOpen,float rightOpen,float mouth,float smile){
                 runOnUiThread(()->{
-                    eyeLeftOpen=leftOpen;eyeRightOpen=rightOpen;smileConfidence=smile;
+                    if(!resumed||full)return;
                     long now=android.os.SystemClock.uptimeMillis();
                     if(faceDiagnostics.getVisibility()==View.VISIBLE && now-lastMeasurementText>=200L){
                         lastMeasurementText=now;
@@ -155,6 +208,7 @@ public final class MainActivity extends Activity {
             }
             @Override public void onStatus(String message){
                 runOnUiThread(()->{
+                    if(!resumed)return;
                     status.setText(message);
                     if(message.startsWith("Visage non détecté")){
                         clearFace();
@@ -166,7 +220,7 @@ public final class MainActivity extends Activity {
         });
     }
     private void clearFace(){
-        lastFaceMouthAt=0;lastX=lastY=.5f;lastRoll=trackedMouth=0f;mouthMeasured=false;
+        lastFaceMouthAt=frameTime=0;lastX=lastY=.5f;lastRoll=trackedMouth=cameraRound=cameraWide=0f;mouthMeasured=false;
         stage.clearTracking();model3D.clearTracking();
         if(faceDiagnostics.getVisibility()==View.VISIBLE)
             faceDiagnostics.setText("En attente du visage");
@@ -200,6 +254,9 @@ public final class MainActivity extends Activity {
         previous3DWanted=wanted;
         model3D.setVisibility(wanted?View.VISIBLE:View.GONE);
         stage.set3DMode(wanted&&model3DReady);
+        renderMode.setText(wanted&&model3DReady?"MODÈLE 3D":"PORTRAIT 2D");
+        characterName.setText(stage.characterName());
+        sceneName.setText(stage.sceneName());
         model3D.setHeadTracking(AlienData.prefs(this).getBoolean("followHead",true));
         FaceCalibration cal=activeCalibration;
         model3D.setFaceCalibration(cal);
@@ -212,20 +269,30 @@ public final class MainActivity extends Activity {
                 &&AlienData.prefs(this).getBoolean("naturalModel",true));
     }
     private void updateAudioButtons(){
-        voiceButton.setText(voiceRequested?"Arrêter la voix extraterrestre — appui long : réglages":
-            "Activer la voix extraterrestre — appui long : réglages");
-        lipMicButton.setEnabled(animateLips&&!voiceRequested);
-        lipMicButton.setText(!animateLips?"Animation des lèvres désactivée":
-            voiceRequested?"wLipSync actif avec la voix":lipOnlyRequested?
-            "Arrêter wLipSync • micro seul":"Synchroniser les lèvres au micro • wLipSync");
+        boolean mic=voice.isRunning(),fx=mic&&voiceRequested;
+        voiceButton.setSelected(fx);
+        voiceButton.setText(fx?"Effet activé":"Effet vocal");
+        voiceButton.setContentDescription(fx?"Désactiver le retour vocal":"Activer le micro et écouter la voix transformée");
+        lipMicButton.setEnabled((animateLips||mic)&&!micPermissionPending);
+        lipMicButton.setSelected(mic);
+        lipMicButton.setText(mic?"Micro actif":animateLips?"Micro coupé":"Lèvres désactivées");
+        lipMicButton.setContentDescription(mic?"Couper le micro et le retour vocal":"Activer le micro pour les lèvres");
+        voiceButton.setEnabled(!micPermissionPending);
+        if(!mic&&lastFaceMouthAt==0)status.setText("En attente du visage");
     }
     private void startVoice(){
         if(!voiceRequested&&!lipOnlyRequested){
             if(voice.isRunning())voice.stop();
+            motion.reset();
             updateAudioButtons();return;
         }
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);return;
+            if(!micPermissionPending){
+                micPermissionPending=true;
+                updateAudioButtons();
+                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO},101);
+            }
+            return;
         }
         voice.setPreset(AlienData.prefs(this).getInt("voicePreset",0));
         voice.setDepth(AlienData.prefs(this).getInt("voiceDepth",75)/100f);
@@ -241,7 +308,7 @@ public final class MainActivity extends Activity {
     }
     private void setLive(boolean enabled){
         full=enabled;
-        stage.setCleanMode(enabled);
+
         controls.setVisibility(enabled?View.GONE:View.VISIBLE);
         header.setVisibility(enabled?View.GONE:View.VISIBLE);
         if(enabled){
@@ -265,22 +332,34 @@ public final class MainActivity extends Activity {
         if(hasFocus)applySystemUi();
     }
     @Override protected void onResume(){
-        super.onResume();UpdateManager.resumeInstall(this);stage.reload();
+        super.onResume();resumed=true;
+        UpdateManager.resumeInstall(this);stage.reload();
         animateLips=AlienData.prefs(this).getBoolean("animateMouth",true);
         activeCalibration=FaceCalibration.load(this);
         model3D.setFaceCalibration(activeCalibration);
         model3D.refreshFaceRig();
         faceDiagnostics.setVisibility(AlienData.prefs(this).getBoolean("faceDiagnostics",false)?View.VISIBLE:View.GONE);
         model3D.onResume();
-        lipHandler.removeCallbacks(lipTicker);
-        lipHandler.post(lipTicker);
+        motion.configure(AlienData.prefs(this).getInt("lipProfile",LipMotion.NATURAL),
+                         AlienData.prefs(this).getInt("lipDelay",0));
+        lipValue.setText(animateLips?"0 %":"—");
+        lipMeter.setProgress(0);
+        lastFrame=0;
+        stage.removeCallbacks(lipTicker);
+        stage.postOnAnimation(lipTicker);
         sync3DMode();
-        tracker.setSaver(AlienData.prefs(this).getBoolean("saveBattery",false));
+        saver=AlienData.prefs(this).getBoolean("saveBattery",false);
+        tracker.setSaver(saver);
         if(!animateLips)lipOnlyRequested=false;
         if(voiceRequested||lipOnlyRequested)startVoice();
         else updateAudioButtons();
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.CAMERA},100);
+            if(!cameraPermissionPending&&!micPermissionPending
+                    &&!AlienData.prefs(this).getBoolean("cameraRefused",false)){
+                cameraPermissionPending=true;
+                requestPermissions(new String[]{Manifest.permission.CAMERA},100);
+            }else if(!cameraPermissionPending)status.setText("Caméra coupée · Calibrer pour autoriser");
+
         }else{tracker.start();}
         long now=System.currentTimeMillis();
         long previousCheck=AlienData.prefs(this).getLong("lastUpdateCheck",0L);
@@ -292,14 +371,26 @@ public final class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int request,String[] perms,int[] results){
         super.onRequestPermissionsResult(request,perms,results);
         if(request==100){
-            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)tracker.start();
-            else status.setText("Autorise la caméra pour animer le personnage");
+            cameraPermissionPending=false;
+            boolean granted=results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED;
+            AlienData.prefs(this).edit().putBoolean("cameraRefused",!granted).apply();
+            if(granted){if(resumed)tracker.start();}
+            else status.setText("Caméra coupée · Calibrer pour autoriser");
         }else if(request==101){
-            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&(voiceRequested||lipOnlyRequested))startVoice();
+            micPermissionPending=false;
+            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED&&(voiceRequested||lipOnlyRequested)){
+                if(resumed)startVoice();
+            }
             else {voiceRequested=false;lipOnlyRequested=false;updateAudioButtons();status.setText("Autorise le micro pour la synchronisation vocale");}
         }
     }
-    @Override protected void onPause(){lipHandler.removeCallbacks(lipTicker);tracker.stop();clearFace();model3D.onPause();if(voice!=null)voice.stop();super.onPause();}
+    @Override protected void onPause(){
+        resumed=false;stage.removeCallbacks(lipTicker);
+        tracker.stop();motion.reset();clearFace();
+        stage.setMouth(0f,0f,0f);
+        model3D.setLivePose(.5f,.5f,0f,0f,0f,0f);
+        model3D.onPause();voice.stop();super.onPause();
+    }
     @Override protected void onDestroy(){if(voice!=null)voice.stop();super.onDestroy();}
     @Override public void onBackPressed(){if(full)setLive(false);else super.onBackPressed();}
 }

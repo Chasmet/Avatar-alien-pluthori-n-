@@ -5,7 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RadialGradient;
-import android.graphics.RectF;
+import android.graphics.Path;
 import android.graphics.Shader;
 
 /**
@@ -15,16 +15,25 @@ import android.graphics.Shader;
  * lip-sync phoneme par phoneme ni un avatar 3D.
  */
 public final class PortraitAnimator {
-    private static final int COLS=32, ROWS=40;
+    private static final int COLS=44, ROWS=60;
     private final float[] vertices=new float[(COLS+1)*(ROWS+1)*2];
     private final Paint image=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint cavity=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint lips=new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF bounds=new RectF();
-    private static final float[] MOUTH_X={.51f,.52f,.56f,.52f,.52f,.50f};
-    private static final float[] MOUTH_Y={.61f,.58f,.60f,.59f,.55f,.60f};
-    private static final float[] EYES_Y={.46f,.44f,.46f,.45f,.43f,.46f};
+    private final Path opening=new Path();
+    // Coordonnées relevées sur les cinq textures embarquées. Les visages de
+    // trois quarts sont nettement décalés vers le bord droit des portraits.
+    private static final float[] MOUTH_X={.497f,.672f,.753f,.665f,.489f,.50f};
+    private static final float[] MOUTH_Y={.581f,.551f,.586f,.684f,.495f,.60f};
+    private static final float[] RADIUS={.072f,.104f,.109f,.093f,.079f,.078f};
+    private static final float[] EYE_L={.392f,.552f,.621f,.538f,.389f,.365f};
+    private static final float[] EYE_R={.626f,.787f,.874f,.797f,.621f,.635f};
+    private static final float[] EYES_Y={.450f,.345f,.385f,.465f,.385f,.46f};
 
+    public PortraitAnimator(){
+        cavity.setShader(new RadialGradient(0f,0f,1.08f,
+            new int[]{0xff0d060c,0xef200e18,0x001d0a11},
+            new float[]{0f,.68f,1f},Shader.TileMode.CLAMP));
+    }
     private static float clamp(float x){return Math.max(0f,Math.min(1f,x));}
     private static float gauss(float x,float sigma){float z=x/sigma;return (float)Math.exp(-z*z*1.55f);}
     private int maskSlot=-1;
@@ -46,8 +55,8 @@ public final class PortraitAnimator {
             horizontalMask[i]=gauss(u-mx,.20f);
             cheekAtRightMask[i]=gauss(u-(mx-.13f),.09f);
             cheekAtLeftMask[i]=gauss(u-(mx+.13f),.09f);
-            leftEyeMask[i]=gauss(u-.365f,.078f);
-            rightEyeMask[i]=gauss(u-.635f,.078f);
+            leftEyeMask[i]=gauss(u-EYE_L[slot],.078f);
+            rightEyeMask[i]=gauss(u-EYE_R[slot],.078f);
         }
         for(int j=0;j<=ROWS;j++){
             float v=j/(float)ROWS;
@@ -83,8 +92,8 @@ public final class PortraitAnimator {
                 float x=u,y=v;
                 float horizontal=horizontalMask[i];
                 // La levre superieure monte, la machoire descend.
-                float below=clamp((v-my+.008f)/.11f);
-                float above=clamp((my-v+.008f)/.065f);
+                float below=clamp((v-my+.012f)/.045f);
+                float above=clamp((my-v+.004f)/.042f);
                 float around=aroundMask[j];
                 y+=m*horizontal*(.046f*below*around-.014f*above*around);
                 // Le menton accompagne le mouvement de machoire.
@@ -101,7 +110,8 @@ public final class PortraitAnimator {
                 float leftEye=leftEyeMask[i];
                 float rightEye=rightEyeMask[i];
                 float eyeBand=eyeBandMask[j];
-                y+=eyeBand*(leftEye*right+rightEye*left)*.014f*(v<eyeY?1f:-1f);
+                float closure=eyeBand*(leftEye*right+rightEye*left);
+                y+=closure*(eyeY-v)*.94f;
                 float eyeMask=eyeBand*(leftEye*(1f-right)+rightEye*(1f-left));
                 x+=gazeX*.010f*eyeMask;
                 y-=gazeY*.007f*eyeMask;
@@ -114,26 +124,34 @@ public final class PortraitAnimator {
         }
         canvas.drawBitmapMesh(bitmap,COLS,ROWS,vertices,0,null,0,image);
 
-        // Ombre interne douce seulement quand la machoire est ouverte.
-        // Les levres restent issues de la texture de l'avatar, non d'un dessin opaque.
-        if(m>.10f){
-            float x=(mx+.035f*slide)*w, y=(my+.003f)*h;
-            float rx=w*(.055f+.013f*m)*(1f-.30f*pucker+.15f*wide);
-            float ry=h*(.0035f+.015f*m);
-            int alpha=(int)(130f*clamp((m-.09f)*1.25f));
-            cavity.setShader(new RadialGradient(x,y,Math.max(rx,ry),
-                new int[]{Color.argb(alpha,10,5,13),
-                          Color.argb((int)(alpha*.75f),38,14,24),
-                          Color.TRANSPARENT},
-                new float[]{0f,.63f,1f},Shader.TileMode.CLAMP));
-            bounds.set(x-rx,y-ry,x+rx,y+ry);
-            canvas.drawOval(bounds,cavity);
-            cavity.setShader(null);
-            lips.setColor(Color.argb((int)(36*m),231,157,153));
-            lips.setStyle(Paint.Style.STROKE);
-            lips.setStrokeWidth(Math.max(1f,w*.002f));
-            canvas.drawOval(bounds,lips);
-            lips.setStyle(Paint.Style.FILL);
+        // Ancrer l'ombre sur le maillage déjà déformé, même en rotation,
+        // sans créer de Paint, dégradé ou tableau à chaque image.
+        if(m>.055f){
+            float x=at(mx,my,0), y=at(mx,my,1);
+            float rx=w*RADIUS[slot]*(.78f+.16f*m)*(1f-.42f*pucker+.21f*wide);
+            float ry=h*(.001f+.022f*m);
+            float left=(smileRight-smileLeft)*.22f, right=-left;
+            opening.rewind();
+            opening.moveTo(-1,-left);
+            opening.cubicTo(-.52f,-.87f,.52f,-.87f,1,-right);
+            opening.cubicTo(.48f,1.22f,-.48f,1.22f,-1,-left);
+            opening.close();
+            cavity.setAlpha(Math.round(225f*clamp((m-.055f)*2.5f)));
+            canvas.save();
+            canvas.translate(x,y);
+            canvas.scale(rx,ry);
+            canvas.drawPath(opening,cavity);
+            canvas.restore();
         }
+    }
+
+    private float at(float u,float v,int axis){
+        float gx=u*COLS,gy=v*ROWS;
+        int col=(int)gx,row=(int)gy;
+        float tx=gx-col,ty=gy-row;
+        int i=2*(row*(COLS+1)+col)+axis, j=i+2*(COLS+1);
+        float a=vertices[i]+tx*(vertices[i+2]-vertices[i]);
+        float b=vertices[j]+tx*(vertices[j+2]-vertices[j]);
+        return a+(b-a)*ty;
     }
 }

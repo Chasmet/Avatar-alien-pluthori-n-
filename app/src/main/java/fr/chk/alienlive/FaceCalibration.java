@@ -73,8 +73,12 @@ public final class FaceCalibration {
     }
     public float mouth(float detected){
         float openRange=Math.max(.10f,openMouthReference-neutralMouth);
-        return clamp(Math.max(0f,detected-neutralMouth)/openRange
-            *(.35f+mouthSensitivity/80f)*mouthMax/100f);
+        return amplitude(Math.max(0f,detected-neutralMouth)/openRange);
+    }
+    // Une mesure caméra de bouche au repos ne doit jamais écraser une voyelle du micro.
+    public float audioMouth(float detected){return amplitude(detected);}
+    private float amplitude(float normalized){
+        return clamp(normalized*(.35f+mouthSensitivity/80f))*mouthMax/100f;
     }
     public float blink(float closure){
         return clamp(closure*eyeSensitivity/80f);

@@ -53,6 +53,7 @@ final class MediaPipeTracker implements AutoCloseable {
                 case "jawOpen" -> f.mouth = score;
                 case "mouthClose" -> close = score;
                 case "mouthPucker", "mouthFunnel" -> f.rounded = Math.max(f.rounded,score);
+                case "mouthStretchLeft", "mouthStretchRight" -> f.wide += score*.5f;
                 case "mouthSmileLeft" -> f.smileLeft = score;
                 case "mouthSmileRight" -> f.smileRight = score;
                 case "mouthLeft" -> f.slide += score;
@@ -98,7 +99,7 @@ final class MediaPipeTracker implements AutoCloseable {
     private static float degrees(double radians){return (float)Math.toDegrees(radians);}
     private static float unit(float n){return Math.max(0f,Math.min(1f,n));}
     static final class Frame {
-        float x,y,roll,yaw,pitch,mouth,rounded,blinkLeft,blinkRight,smile,smileLeft,smileRight,slide,cheekLeft,cheekRight,gazeX,gazeY;
+        float x,y,roll,yaw,pitch,mouth,rounded,wide,blinkLeft,blinkRight,smile,smileLeft,smileRight,slide,cheekLeft,cheekRight,gazeX,gazeY;
     }
     @Override public void close(){landmarker.close();}
 }

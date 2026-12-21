@@ -43,6 +43,8 @@ public final class FaceTracker {
         default void onEngine(String name){}
         default void onExpression(float yaw,float pitch,float blinkLeft,float blinkRight){}
         default void onCheeksAndLips(float left,float right,float rounded,boolean lipContours){}
+        default void onLipWidth(float stretch){}
+        default void onFrameTime(long uptimeMs){}
         default void onLipCorners(float left,float right,float slide){}
         default void onFacialMeasurements(float leftEyeOpen,float rightEyeOpen,float mouth,float smile){}
     }
@@ -58,7 +60,7 @@ public final class FaceTracker {
     private HandlerThread cameraThread;
     private Handler cameraHandler;
     private int rotation=90;
-    private volatile int intervalMs=50;
+    private volatile int intervalMs=29;
 
     private volatile int generation;
 
@@ -95,6 +97,8 @@ public final class FaceTracker {
                     MediaPipeTracker.Frame f=mobile.detect(img,rotation,now);
                     if(f==null){missing(now);return;}
                     publish(()->{
+                        listener.onFrameTime(now);
+                        listener.onLipWidth(f.wide);
                         listener.onExpression(clampAngle(f.yaw,36f),clampAngle(f.pitch,28f),f.blinkLeft,f.blinkRight);
                         listener.onGaze(f.gazeX,f.gazeY);
                         listener.onPose(clamp(f.x),clamp(f.y),f.roll,f.mouth);
@@ -140,6 +144,8 @@ public final class FaceTracker {
             float cl=contours.cheekLeft,cr=contours.cheekRight,round=contours.rounded;
             boolean lips=contours.lipContours;
             publish(()->{
+                listener.onFrameTime(now);
+                listener.onLipWidth(0f);
                 listener.onExpression(clampAngle(yaw,36f),clampAngle(pitch,28f),eyeClosed(l),eyeClosed(r));
                 listener.onPose(px,py,roll,mouth);
                 listener.onCheeksAndLips(cl,cr,round,lips);
@@ -171,7 +177,7 @@ public final class FaceTracker {
             if(fallback!=null)fallback.close();
         }
     }
-    public void setSaver(boolean saver) {intervalMs=saver?120:50;}
+    public void setSaver(boolean saver) {intervalMs=saver?88:29;}
     @SuppressLint("MissingPermission")
     public synchronized void start(){
         if(!stopped)return;
@@ -228,14 +234,14 @@ public final class FaceTracker {
                 }
             },cameraHandler);
             mgr.openCamera(front,new CameraDevice.StateCallback(){
-                @Override public void onOpened(CameraDevice c){if(stopped||activeGeneration!=generation){c.close();return;}camera=c;configure();}
+                @Override public void onOpened(CameraDevice c){if(stopped||activeGeneration!=generation){c.close();return;}camera=c;configure(activeGeneration);}
                 @Override public void onDisconnected(CameraDevice c){c.close();listener.onStatus("Caméra déconnectée");}
                 @Override public void onError(CameraDevice c,int code){c.close();listener.onStatus("Erreur caméra : "+code);}
             },cameraHandler);
             listener.onStatus("Initialisation suivi facial local…");
         }catch(Exception e){listener.onStatus("Caméra indisponible : "+e.getClass().getSimpleName());stop();}
     }
-    private void configure(){
+    private void configure(int activeGeneration){
         if(stopped||camera==null||reader==null)return;
         try{
             java.util.List<Surface> surfaces=new java.util.ArrayList<>();
@@ -250,7 +256,7 @@ public final class FaceTracker {
             }
             camera.createCaptureSession(surfaces,new CameraCaptureSession.StateCallback(){
                 @Override public void onConfigured(CameraCaptureSession s){
-                    if(stopped){s.close();return;}
+                    if(stopped||activeGeneration!=generation){s.close();return;}
                     session=s;
                     try{
                         CaptureRequest.Builder b=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);

@@ -1,98 +1,75 @@
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="#050513" android:fillViewport="true">
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent"
+    android:layout_height="match_parent" android:orientation="vertical" android:background="@color/studio_bg">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="20dp">
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="60dp"
-            android:text="Nous sommes le peuple de Pluthor" android:textStyle="bold"
-            android:textColor="#FFFFFF" android:textSize="25sp" android:gravity="center_vertical" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="14dp" android:text="Météo et décors animés"
-            android:textStyle="bold" android:textColor="#E6B5FF" android:textSize="20sp" />
-        <Switch android:id="@+id/animatedWeather" android:layout_width="match_parent"
-            android:layout_height="60dp" android:text="Activer les décors vivants"
-            android:textColor="#FFFFFF" android:checked="true" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Sélectionner la météo" android:textColor="#DDCDE9" android:textSize="15sp" />
-        <Spinner android:id="@+id/weatherMode" android:layout_width="match_parent"
-            android:layout_height="58dp" android:backgroundTint="#B083F4" />
-        <TextView android:id="@+id/weatherIntensityLabel" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:layout_marginTop="10dp"
-            android:text="Intensité des effets : 65 %" android:textColor="#DDCDE9" android:textSize="15sp" />
-        <SeekBar android:id="@+id/weatherIntensity" android:layout_width="match_parent"
-            android:layout_height="50dp" android:max="100" android:progress="65" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="La météo évolutive change automatiquement toutes les 65 secondes, avec transitions progressives. Brume, poussière, nuages, pluie et orages sont générés sans connexion."
-            android:textColor="#BCAFD1" android:textSize="13sp" android:paddingBottom="16dp" />
-        <Switch android:id="@+id/batterySaver" android:layout_width="match_parent" android:layout_height="64dp"
-            android:text="Économie de batterie (20 images/s)" android:textColor="#FFFFFF" android:checked="false" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="15dp" android:text="Mises à jour (majauto)"
-            android:textStyle="bold" android:textColor="#E6B5FF" android:textSize="20sp" />
-        <Switch android:id="@+id/autoUpdate" android:layout_width="match_parent" android:layout_height="64dp"
-            android:text="Recherche automatique des nouvelles versions" android:textColor="#FFFFFF" android:checked="true" />
-        <Button android:id="@+id/checkUpdate" android:layout_width="match_parent" android:layout_height="56dp"
-            android:text="Vérifier les mises à jour" android:textAllCaps="false" />
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="16dp" android:text="Suivi facial temps réel"
-            android:textStyle="bold" android:textColor="#E6B5FF" android:textSize="20sp" />
-        <Switch android:id="@+id/useModel3D" android:layout_width="match_parent"
-            android:layout_height="56dp" android:checked="true"
-            android:text="Personnages GLB 3D : originaux et importés"
-            android:textColor="#FFFFFF"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Importe Annunaki 1 et tes futurs GLB dans Personnages. Ils restent sur le téléphone après les mises à jour signées. Le GLB Alpha historique et les portraits restent conservés."
-            android:textColor="#C0B5D2" android:textSize="12sp"/>
-        <Switch android:id="@+id/experimental3D" android:layout_width="match_parent"
-            android:layout_height="56dp" android:checked="false"
-            android:text="Tester les GLB reconstruits des autres aliens"
-            android:textColor="#FFFFFF"/>
-        <Switch android:id="@+id/experimentalAlpha" android:layout_width="match_parent"
-            android:layout_height="56dp" android:checked="false"
-            android:text="Tester le GLB Alpha reconstruit (non recommandé)"
-            android:textColor="#FFFFFF"/>
-        <Switch android:id="@+id/naturalModel" android:layout_width="match_parent"
-            android:layout_height="58dp" android:checked="true"
-            android:text="Masquer les volumes gris (GLB expérimentaux)"
-            android:textColor="#FFFFFF"/>
-        <Switch android:id="@+id/mediaPipeFace" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="56dp" android:text="Suivi facial MediaPipe" android:textColor="#FFFFFF" />
-        <Button android:id="@+id/openFaceCalibration"
-            android:layout_width="match_parent" android:layout_height="58dp"
-            android:text="Calibrer les yeux, la bouche et la tête (GLB)"
-            android:textAllCaps="false" android:textColor="#FFFFFF"
-            android:backgroundTint="#65419E"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Outil caméra + modèle 3D, repères tactiles, modes automatique, manuel et hybride. Réglage indépendant pour chaque GLB."
-            android:textColor="#CEC2DB" android:paddingBottom="12dp" android:textSize="12sp"/>
-        <Switch android:id="@+id/followHead" android:layout_width="match_parent" android:layout_height="56dp"
-            android:text="Suivre les mouvements de tête" android:textColor="#FFFFFF" android:checked="true"/>
-        <Switch android:id="@+id/reverseVertical" android:layout_width="match_parent"
-            android:layout_height="58dp" android:checked="false"
-            android:text="Inverser haut / bas (si suivi inversé sur mon téléphone)"
-            android:textColor="#FFFFFF"/>
-        <Switch android:id="@+id/faceDiagnosticsToggle" android:layout_width="match_parent"
-            android:layout_height="58dp" android:checked="false"
-            android:text="Afficher le diagnostic yeux et bouche en direct"
-            android:textColor="#FFFFFF"/>
-        <Switch android:id="@+id/animateEyes" android:layout_width="match_parent" android:layout_height="56dp"
-            android:text="Clignements et expressions des yeux" android:textColor="#FFFFFF" android:checked="true"/>
-        <Switch android:id="@+id/animateMouth" android:layout_width="match_parent" android:layout_height="56dp"
-            android:text="Animation des lèvres et de la mâchoire"
-            android:textColor="#FFFFFF" android:checked="true"/>
-        <TextView android:id="@+id/mouthSensitivityLabel" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Sensibilité de la bouche : 75 %"
-            android:textColor="#E8D8FF" android:layout_marginTop="12dp"/>
-        <SeekBar android:id="@+id/mouthSensitivity" android:layout_width="match_parent"
-            android:layout_height="48dp" android:max="100" android:progress="75"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Avant le LIVE, parle devant la caméra. L'écran d'accueil affiche le niveau d'ouverture détecté. Pour une bouche plus expressive, augmente la sensibilité."
-            android:textColor="#BCAFD1" android:textSize="13sp"/>
-        <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:paddingTop="14dp"
-            android:text="La transformation vocale sort par les haut-parleurs du téléphone et ne remplace pas automatiquement le micro d’une autre application. Le visage est suivi par la caméra et le maillage du portrait reproduit la mâchoire, la bouche et les paupières. Le suivi des phonèmes précis reste impossible avec une simple photo 2D ; un personnage 3D riggé sera nécessaire."
-            android:textColor="#C8BDD8" android:textSize="14sp" />
-        <TextView android:id="@+id/version" android:layout_width="match_parent" android:layout_height="70dp"
-            android:gravity="center_vertical" android:textColor="#B89ACF" android:textSize="14sp" />
+        android:padding="8dp" android:gravity="center_vertical">
+        <ImageButton android:id="@+id/settingsBack" android:layout_width="48dp" android:layout_height="48dp"
+            android:src="@drawable/studio_back" android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Retour à la scène"/>
+        <TextView style="@style/StudioTitle" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginLeft="6dp" android:text="Réglages"/>
     </LinearLayout>
-</ScrollView>
+    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
+            <LinearLayout style="@style/StudioGroup">
+                <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Synchronisation labiale"/>
+                <Switch android:id="@+id/animateMouth" style="@style/StudioSwitch" android:text="Animer les lèvres"/>
+                <TextView android:id="@+id/lipCharacter" style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp"/>
+                <TextView android:id="@+id/mouthSensitivityLabel" style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Sensibilité"/>
+                <SeekBar android:id="@+id/mouthSensitivity" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="Sensibilité de la bouche" android:max="100"/>
+                <TextView style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Mouvement des lèvres"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:baselineAligned="false" android:layout_marginTop="7dp">
+                    <Button android:id="@+id/profile0" style="@style/StudioButton" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="Naturel" android:textSize="13sp"
+                        android:layout_marginRight="3dp" android:paddingLeft="1dp" android:paddingRight="1dp"/>
+                    <Button android:id="@+id/profile1" style="@style/StudioButton" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="Rapide" android:textSize="13sp"
+                        android:layout_marginRight="3dp" android:paddingLeft="1dp" android:paddingRight="1dp"/>
+                    <Button android:id="@+id/profile2" style="@style/StudioButton" android:layout_width="0dp"
+                        android:layout_height="wrap_content" android:layout_weight="1" android:text="Doux" android:textSize="13sp"
+                        android:layout_marginRight="3dp" android:paddingLeft="1dp" android:paddingRight="1dp"/>
+                </LinearLayout>
+                <TextView android:id="@+id/profileHint" style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp"/>
+                <TextView android:id="@+id/lipDelayLabel" style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Retard des lèvres"/>
+                <SeekBar android:id="@+id/lipDelay" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="Retard des lèvres" android:max="20"/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Si le son arrive après les lèvres, augmente le retard par pas de 10 ms. Garde 0 ms pour une réponse immédiate."/>
+                <Button android:id="@+id/quickCalibration" style="@style/StudioPrimary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Calibrer les lèvres"/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Pour préciser les voyelles, active le micro sur la scène. Le son reste sur cet appareil."/>
+            </LinearLayout>
+            <LinearLayout style="@style/StudioGroup">
+                <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Suivi du visage"/>
+                <Switch android:id="@+id/mediaPipeFace" style="@style/StudioSwitch" android:text="Suivi avancé MediaPipe"/>
+                <Switch android:id="@+id/animateEyes" style="@style/StudioSwitch" android:text="Animer les yeux"/>
+                <Switch android:id="@+id/followHead" style="@style/StudioSwitch" android:text="Suivre la tête"/>
+                <Switch android:id="@+id/reverseVertical" style="@style/StudioSwitch" android:text="Inverser le mouvement vertical"/>
+                <Switch android:id="@+id/faceDiagnosticsToggle" style="@style/StudioSwitch" android:text="Afficher les mesures sur la scène"/>
+                <Button android:id="@+id/openFaceCalibration" style="@style/StudioButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Régler les repères du visage"/>
+            </LinearLayout>
+            <LinearLayout style="@style/StudioGroup">
+                <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Modèles 3D"/>
+                <Switch android:id="@+id/useModel3D" style="@style/StudioSwitch" android:text="Utiliser les modèles 3D"/>
+                <Switch android:id="@+id/naturalModel" style="@style/StudioSwitch" android:text="Masquer les volumes gris"/>
+                <Switch android:id="@+id/experimentalAlpha" style="@style/StudioSwitch" android:text="Tester la reconstruction Alpha"/>
+                <Switch android:id="@+id/experimental3D" style="@style/StudioSwitch" android:text="Tester les quatre autres modèles HD"/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Le modèle Alpha d’origine et les portraits sont conservés. Tu peux aussi choisir la 3D avatar par avatar dans Avatars."/>
+            </LinearLayout>
+            <LinearLayout style="@style/StudioGroup">
+                <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Décor et performances"/>
+                <Switch android:id="@+id/batterySaver" style="@style/StudioSwitch" android:text="Économiser la batterie"/>
+                <Switch android:id="@+id/animatedWeather" style="@style/StudioSwitch" android:text="Animer la météo"/>
+                <Spinner android:id="@+id/weatherMode" android:layout_width="match_parent" android:layout_height="52dp" android:contentDescription="Météo du décor"/>
+                <TextView android:id="@+id/weatherIntensityLabel" style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Intensité des effets"/>
+                <SeekBar android:id="@+id/weatherIntensity" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="Intensité des effets" android:max="100"/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="La météo évolutive alterne les ambiances toutes les 65 secondes."/>
+            </LinearLayout>
+            <LinearLayout style="@style/StudioGroup">
+                <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Mise à jour automatique"/>
+                <TextView android:id="@+id/version" style="@style/StudioText" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="12dp"/>
+                <Switch android:id="@+id/autoUpdate" style="@style/StudioSwitch" android:text="Rechercher au démarrage"/>
+                <Button android:id="@+id/checkUpdate" style="@style/StudioButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Vérifier les mises à jour"/>
+                <TextView android:id="@+id/updateStatus" style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Android demande toujours confirmation avant l’installation."/>
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

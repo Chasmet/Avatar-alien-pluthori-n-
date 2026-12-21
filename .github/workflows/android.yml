@@ -27,6 +27,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Tester les voyelles, la calibration et la fusion micro-caméra
+        run: bash tools/check_lips.sh
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
@@ -34,24 +36,33 @@ jobs:
         with:
           gradle-version: '8.7'
       # Clé de préversion dans un cache séparé, jamais utilisée pour le package stable.
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: previewKey
         with:
           path: .preview-signing/debug.jks
           key: chk-pluthor-preview-signature-v2
       - name: Sécuriser la clé de signature de la préversion
+        id: signer
         shell: bash
+        env:
+          PREVIEW_BACKUP: ${{ secrets.PREVIEW_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
-          mkdir -p .preview-signing
-          if [ ! -s .preview-signing/debug.jks ]; then
-            if [ -f update-preview-v2.json ]; then
-              echo "::error::La clé preview d'origine a expiré du cache ; refus de changer de certificat."
-              exit 1
-            fi
-            keytool -genkeypair -keystore .preview-signing/debug.jks -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=CHK Pluthor Preview, OU=Studio, O=CHK, C=FR" -noprompt
+          if [ ! -s "$PREVIEW_KEYSTORE_PATH" ] && [ -n "$PREVIEW_BACKUP" ]; then
+            umask 077
+            mkdir -p .preview-signing
+            printf '%s' "$PREVIEW_BACKUP" | base64 -d > "$PREVIEW_KEYSTORE_PATH"
           fi
-          test -s .preview-signing/debug.jks
+          if [ -s "$PREVIEW_KEYSTORE_PATH" ]; then
+            EXPECTED=$(python3 -c 'import json;print(json.load(open("update-preview-v2.json"))["signerSha256"])')
+            ACTUAL=$(keytool -exportcert -alias androiddebugkey -keystore "$PREVIEW_KEYSTORE_PATH" -storepass android | sha256sum | cut -d' ' -f1)
+            test "$EXPECTED" = "$ACTUAL" || { echo "::error::Certificat de préversion différent"; exit 1; }
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Certificat preview absent. Tests sur émulateur uniquement, aucune distribution de la préversion."
+            echo "PREVIEW_KEYSTORE_PATH=" >> "$GITHUB_ENV"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Android SDK 34
         run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
       - name: Générer et valider les 5 vrais modèles GLB HD
@@ -97,7 +108,7 @@ jobs:
           target: default
           disable-animations: true
           script: bash ./gradlew --no-daemon connectedHonorDebugAndroidTest
-      - name: Vérifier les APK préversion avant publication MAJAUTO
+      - name: Vérifier les APK locaux et le package de préversion
         shell: bash
         run: |
           set -euo pipefail
@@ -141,6 +152,7 @@ jobs:
           path: app/build/outputs/apk/honor/release/*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: steps.signer.outputs.ready == 'true'
         with:
           name: CHK-Alien-Live-Android-Debug
           path: |
@@ -149,7 +161,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publier les APK de prévisualisation et le canal MAJAUTO
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && steps.signer.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
@@ -166,6 +178,8 @@ jobs:
           TAG="chk-pluthor-preview-v2-$GITHUB_RUN_NUMBER"
           SIGNER=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$APK" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
           test -n "$SIGNER"
+          COMPAT_SIGNER=$("$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --print-certs "$COMPAT" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n 1)
+          test "$COMPAT_SIGNER" = "$SIGNER"
           # Évite toute fausse MAJAUTO Android si la clé a changé.
           if [ -f update-preview-v2.json ]; then
             EXPECTED=$(python3 -c 'import json;print(json.load(open("update-preview-v2.json"))["signerSha256"])')
@@ -177,7 +191,7 @@ jobs:
           # Métadonnées vérifiables même si l'API GitHub omet l'attribut digest.
           SHA_HONOR=$(sha256sum "$APK" | cut -d' ' -f1)
           SHA_COMPAT=$(sha256sum "$COMPAT" | cut -d' ' -f1)
-          NOTES=$(printf 'CHK Pluthor %s : sourires asymétriques, lèvres suivies sur trois zones, recentrage du visage et morphologies GLB importées.\nSignataire SHA-256 : %s\nsha256-honor=%s\nsha256-compat=%s\n' "$VERSION" "$SIGNER" "$SHA_HONOR" "$SHA_COMPAT")
+          NOTES=$(printf 'CHK Pluthor %s : synchronisation caméra et micro, lèvres 2D et 3D recalées, calibration guidée, profils Naturel, Rapide et Doux, studio voix et nouvelle interface.\nSignataire SHA-256 : %s\nsha256-honor=%s\nsha256-compat=%s\n' "$VERSION" "$SIGNER" "$SHA_HONOR" "$SHA_COMPAT")
           # Signature figée par le cache. Une expiration bloque la compilation.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "$APK" "$COMPAT" --clobber --repo "$GITHUB_REPOSITORY"
@@ -188,3 +202,9 @@ jobs:
               --notes "$NOTES"
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json url,assets --jq '{url, assets:[.assets[] | {name,size,digest}]}'
+          mkdir -p "$RUNNER_TEMP/preview-check"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/preview-check" -p '*.apk'
+          cmp "$APK" "$RUNNER_TEMP/preview-check/app-honor-debug.apk"
+          cmp "$COMPAT" "$RUNNER_TEMP/preview-check/app-compat-debug.apk"
+          echo "Préversion $VERSION ($CODE) retéléchargée et vérifiée : $SHA_HONOR / $SHA_COMPAT"

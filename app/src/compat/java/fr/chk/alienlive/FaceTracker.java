@@ -34,6 +34,8 @@ import java.util.Arrays;
 /** Suivi facial local léger et sans API réseau. Pas de détection labiale fine. */
 public final class FaceTracker {
     public interface Listener { void onPose(float x,float y,float roll,float mouth); void onStatus(String status); default void onGaze(float x,float y){} default void onEngine(String name){} default void onExpression(float yaw,float pitch,float blinkLeft,float blinkRight){} default void onCheeksAndLips(float left,float right,float rounded,boolean lipContours){}
+        default void onLipWidth(float stretch){}
+        default void onFrameTime(long uptimeMs){}
         default void onLipCorners(float left,float right,float slide){}
         default void onFacialMeasurements(float leftEyeOpen,float rightEyeOpen,float mouth,float smile){} }
     private final Context context;
@@ -50,7 +52,9 @@ public final class FaceTracker {
     private long lastProcessed=0;
     private int interval=160;
     private volatile boolean stopped=true;
-    private float mouthBaseline=-1f, lastMouthLevel=0f;
+    private volatile int generation;
+    private final Handler ui=new Handler(android.os.Looper.getMainLooper());
+    private float mouthBaseline=-1f, lastMouthLevel=-1f;
 
     public FaceTracker(Context c, Listener l){this(c,l,null);}
     public FaceTracker(Context c, Listener l,TextureView previewView){context=c;listener=l;preview=previewView;}
@@ -59,6 +63,7 @@ public final class FaceTracker {
     public void start() {
         if(!stopped) return;
         stopped=false;
+        final int current=++generation;
         thread=new HandlerThread("chk-face-camera");thread.start();handler=new Handler(thread.getLooper());
         try {
             CameraManager manager=(CameraManager)context.getSystemService(Context.CAMERA_SERVICE);
@@ -81,22 +86,22 @@ public final class FaceTracker {
                 Image img=null;
                 try {
                     img=r.acquireLatestImage();
-                    if(img==null||stopped)return;
+                    if(img==null||stopped||generation!=current)return;
                     long time=SystemClock.uptimeMillis();
                     if(time-lastProcessed<interval)return;
                     lastProcessed=time;
-                    findFace(img);
+                    findFace(img,time,current);
                 } catch(Exception err) {Log.w("CHKAlienFace", "Image", err);}
                 finally {if(img!=null)img.close();}
             },handler);
             manager.openCamera(found,new CameraDevice.StateCallback(){
-                @Override public void onOpened(CameraDevice c){if(stopped){c.close();return;}device=c;configure();}
+                @Override public void onOpened(CameraDevice c){if(stopped||generation!=current){c.close();return;}device=c;configure(current);}
                 @Override public void onDisconnected(CameraDevice c){c.close();listener.onStatus("Caméra déconnectée");}
                 @Override public void onError(CameraDevice c,int error){c.close();listener.onStatus("Erreur caméra : "+error);}
             },handler);
-        } catch(SecurityException | CameraAccessException e){ listener.onStatus("Caméra indisponible : "+e.getMessage());stop(); }
+        } catch(RuntimeException | CameraAccessException e){ listener.onStatus("Caméra indisponible : "+e.getMessage());stop(); }
     }
-    private void configure(){
+    private void configure(int current){
         if(device==null||reader==null||stopped)return;
         try {
             java.util.List<Surface> surfaces=new java.util.ArrayList<>();
@@ -111,7 +116,7 @@ public final class FaceTracker {
             }
             device.createCaptureSession(surfaces,new CameraCaptureSession.StateCallback(){
                 @Override public void onConfigured(CameraCaptureSession s){
-                    if(stopped){s.close();return;}
+                    if(stopped||generation!=current){s.close();return;}
                     session=s;
                     try {
                         CaptureRequest.Builder b=device.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
@@ -126,7 +131,7 @@ public final class FaceTracker {
             },handler);
         }catch(CameraAccessException e){listener.onStatus("Session caméra impossible");}
     }
-    private void findFace(Image img) {
+    private void findFace(Image img,long time,int current) {
         byte[] nv21=nv21(img);
         YuvImage yuv=new YuvImage(nv21,ImageFormat.NV21,img.getWidth(),img.getHeight(),null);
         ByteArrayOutputStream out=new ByteArrayOutputStream();
@@ -150,8 +155,12 @@ public final class FaceTracker {
             final float y=Math.max(0f,Math.min(1f,midpoint.y/height));
             final float roll=faces[0].pose(FaceDetector.Face.EULER_Z);
             float mouth=estimateMouth(rgb,midpoint,faces[0].eyesDistance());
-            listener.onPose(x,y,roll,mouth);
-            listener.onFacialMeasurements(-1f,-1f,mouth,-1f);
+            ui.post(()->{
+                if(stopped||current!=generation)return;
+                listener.onFrameTime(time);
+                listener.onPose(x,y,roll,mouth);
+                listener.onFacialMeasurements(-1f,-1f,mouth,-1f);
+            });
         }
         rgb.recycle();
     }
@@ -179,7 +188,7 @@ public final class FaceTracker {
         if(mouthBaseline<0)mouthBaseline=darkness;
         if(darkness<mouthBaseline)mouthBaseline=mouthBaseline*.90f+darkness*.10f;
         else mouthBaseline=mouthBaseline*.997f+darkness*.003f;
-        float movement=Math.abs(darkness-lastMouthLevel);
+        float movement=lastMouthLevel<0f?0f:Math.abs(darkness-lastMouthLevel);
         lastMouthLevel=darkness;
         return Math.max(0f,Math.min(1f,(darkness-mouthBaseline)*3.6f+movement*1.9f));
     }
@@ -213,6 +222,6 @@ public final class FaceTracker {
         previewSurface=null;
         reader=null;
         if(thread!=null){thread.quitSafely();thread=null;handler=null;}
-        mouthBaseline=-1f;lastMouthLevel=0f;lastProcessed=0L;
+        mouthBaseline=-1f;lastMouthLevel=-1f;lastProcessed=0L;
     }
 }

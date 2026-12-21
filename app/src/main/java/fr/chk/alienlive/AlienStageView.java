@@ -19,42 +19,34 @@ public final class AlienStageView extends View {
     private Bitmap characterBitmap, sceneBitmap;
     private final PortraitAnimator portraitAnimator=new PortraitAnimator();
     private volatile float mouthOpen=0f, headYaw=0f, headPitch=0f, eyeLeft=0f, eyeRight=0f;
-    private boolean mouthMeasured;
     private float cheekLeft,cheekRight,rounded,smileLeft,smileRight,lipSlide;
     public void setCheeksAndLips(float left,float right,float pucker,boolean lipContours){
-        mouthMeasured=lipContours;
         cheekLeft=left;cheekRight=right;rounded=pucker;
     }
     private float gazeX,gazeY;
     public void setGaze(float x,float y){gazeX=x;gazeY=y;}
     private volatile float spokenRound,spokenWide;
-    public void setSpokenShape(float round,float wide){
-        if(round!=spokenRound||wide!=spokenWide){spokenRound=round;spokenWide=wide;postInvalidateOnAnimation();}
-    }
     public void setLipCorners(float left,float right,float slide){
         smileLeft=left;smileRight=right;lipSlide=slide;
     }
     public void clearTracking(){
-        faceFound=false;mouthMeasured=false;
-        headX=headY=.5f;headRoll=headPitch=headYaw=eyeLeft=eyeRight=mouthOpen=targetMouth=0f;
+        faceFound=false;
+        headX=headY=.5f;headRoll=headPitch=headYaw=eyeLeft=eyeRight=mouthOpen=0f;
         setGaze(0f,0f);setLipCorners(0f,0f,0f);setCheeksAndLips(0f,0f,0f,false);
         postInvalidateOnAnimation();
     }
-    private float targetMouth=0f;
-    private volatile float voiceMouth=0f;
     private volatile long lastFaceAt=0L;
     private boolean animateMouth=true, animateEyes=true, followHead=true;
-    private float mouthSensitivity=1.7f;
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-    private final Paint labelPaint=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF area=new RectF();
     private final AtmosphereRenderer atmosphere;
     private volatile float headX=.5f,headY=.5f,headRoll=0f;
     private volatile boolean faceFound=false;
-    private boolean clean=false,animate=true,saveBattery=true,show3D=false;
+    private boolean animate=true,saveBattery=true,show3D=false;
     private int selectedCharacter;
     private String selectedName;
     private int selectedScene=0, selectedMode=0,intensity=65;
-    private long lastReload=0;
+    private String portraitKey,sceneKey;
 
     public AlienStageView(Context context,AttributeSet attrs) {
         super(context,attrs);
@@ -65,14 +57,16 @@ public final class AlienStageView extends View {
     public void reload() {
         int scene=AlienData.scene(getContext());
         int character=AlienData.character(getContext());
-        if(sceneBitmap!=null)sceneBitmap.recycle();
-        if(characterBitmap!=null)characterBitmap.recycle();
-        sceneBitmap=scene==AlienData.CUSTOM_SCENE&&AlienData.file(getContext(),true).exists()
-            ?BitmapFactory.decodeFile(AlienData.file(getContext(),true).getPath())
-            :BitmapFactory.decodeResource(getResources(),AlienData.BACKGROUNDS[scene]);
-        characterBitmap=character==AlienData.CUSTOM_CHARACTER&&AlienData.file(getContext(),false).exists()
-            ?BitmapFactory.decodeFile(AlienData.file(getContext(),false).getPath())
-            :BitmapFactory.decodeResource(getResources(),AlienData.PORTRAITS[character]);
+        String newScene=key(scene,AlienData.CUSTOM_SCENE,true);
+        String newPortrait=key(character,AlienData.CUSTOM_CHARACTER,false);
+        if(sceneBitmap==null||!newScene.equals(sceneKey)){
+            sceneBitmap=load(scene,AlienData.CUSTOM_SCENE,true,AlienData.BACKGROUNDS[scene]);
+            sceneKey=newScene;
+        }
+        if(characterBitmap==null||!newPortrait.equals(portraitKey)){
+            characterBitmap=load(character,AlienData.CUSTOM_CHARACTER,false,AlienData.PORTRAITS[character]);
+            portraitKey=newPortrait;
+        }
         selectedScene=scene;
         selectedCharacter=character;
         selectedName=character==AlienData.CUSTOM_CHARACTER&&GlbCollection.selected(getContext())!=null
@@ -84,20 +78,31 @@ public final class AlienStageView extends View {
         animateMouth=AlienData.prefs(getContext()).getBoolean("animateMouth",true);
         animateEyes=AlienData.prefs(getContext()).getBoolean("animateEyes",true);
         followHead=AlienData.prefs(getContext()).getBoolean("followHead",true);
-        mouthSensitivity=AlienData.prefs(getContext()).getInt("mouthSensitivity",75)/50f;
-        lastReload=SystemClock.uptimeMillis();
         atmosphere.reset();
         invalidate();
     }
-    public void setCleanMode(boolean enable) { clean=enable;invalidate(); }
+    private String key(int index,int custom,boolean scene){
+        if(index!=custom)return String.valueOf(index);
+        java.io.File file=AlienData.file(getContext(),scene);
+        return index+"-"+file.lastModified()+"-"+file.length();
+    }
+    private Bitmap load(int index,int custom,boolean scene,int resource){
+        if(index==custom){
+            java.io.File file=AlienData.file(getContext(),scene);
+            if(file.isFile()){
+                Bitmap b=BitmapFactory.decodeFile(file.getPath());
+                if(b!=null)return b;
+            }
+        }
+        return BitmapFactory.decodeResource(getResources(),resource);
+    }
+    public String characterName(){return selectedName;}
+    public String sceneName(){
+        return AlienData.SCENES[selectedScene]+(animate?"  ·  "+atmosphere.currentWeather(selectedMode,selectedScene):"");
+    }
     public void set3DMode(boolean enable){show3D=enable;postInvalidateOnAnimation();}
-    public void updatePose(float x,float y,float roll,float mouth) {
-        float gain=Math.max(.2f,Math.min(3f,mouthSensitivity));
+    public void updateHead(float x,float y,float roll) {
         headX+=(x-headX)*.34f;headY+=(y-headY)*.32f;headRoll+=(roll-headRoll)*.30f;
-        targetMouth=Math.max(0f,Math.min(1f,mouth*gain));
-        // Fermeture plus rapide que l'ancien lissage a 26% : reduit le retard visible.
-        float speed=targetMouth>mouthOpen?.68f:.56f;
-        mouthOpen+=(targetMouth-mouthOpen)*speed;
         lastFaceAt=SystemClock.uptimeMillis();
         faceFound=true;
         postInvalidateOnAnimation();
@@ -107,10 +112,10 @@ public final class AlienStageView extends View {
         eyeLeft+=(blinkLeft-eyeLeft)*.42f;eyeRight+=(blinkRight-eyeRight)*.42f;
         postInvalidateOnAnimation();
     }
-    public float getMouthLevel(){return mouthOpen;}
-    public void setVoiceMouth(float value){
-        float next=Math.max(0f,Math.min(1f,value));
-        if(next!=voiceMouth){voiceMouth=next;postInvalidateOnAnimation();}
+    public void setMouth(float value,float round,float wide){
+        if(mouthOpen==value&&spokenRound==round&&spokenWide==wide)return;
+        mouthOpen=value;spokenRound=round;spokenWide=wide;
+        if(!show3D)postInvalidateOnAnimation();
     }
     @Override protected void onDraw(Canvas c) {
         super.onDraw(c);
@@ -122,7 +127,6 @@ public final class AlienStageView extends View {
         if(characterBitmap!=null&&!show3D) {
             long time=SystemClock.uptimeMillis();
             boolean freshFace=faceFound&&(time-lastFaceAt)<450L;
-            if(!freshFace)mouthOpen*=.80f;
             float breathing=(float)Math.sin(time*.00145f);
             float positionX=followHead&&freshFace?(headX-.5f):0f;
             float positionY=followHead&&freshFace?(headY-.5f):0f;
@@ -137,13 +141,13 @@ public final class AlienStageView extends View {
             float sizeX=1f-Math.abs(turn)*.055f;
             c.scale(sizeX,1f,cx,cy);
             paint.setAlpha(255);
-            RectF portrait=new RectF(cx-portraitW/2f,cy-portraitH/2f,cx+portraitW/2f,cy+portraitH/2f);
+            RectF portrait=area;portrait.set(cx-portraitW/2f,cy-portraitH/2f,cx+portraitW/2f,cy+portraitH/2f);
             c.translate(portrait.left,portrait.top);
             c.scale(portrait.width()/characterBitmap.getWidth(),
                     portrait.height()/characterBitmap.getHeight());
             // Le maillage transforme la texture originale plutot qu'un point noir dessine.
             portraitAnimator.draw(c,characterBitmap,selectedCharacter,
-                animateMouth?(freshFace?(mouthMeasured?mouthOpen:Math.max(mouthOpen,voiceMouth*.70f)):voiceMouth):0f,turn,tilt,
+                animateMouth?mouthOpen:0f,turn,tilt,
                 animateEyes&&freshFace?eyeLeft:0f,
                 animateEyes&&freshFace?eyeRight:0f,
                 animateMouth&&freshFace?cheekLeft:0f,animateMouth&&freshFace?cheekRight:0f,
@@ -154,19 +158,6 @@ public final class AlienStageView extends View {
             c.restore();
         }
         if(animate)atmosphere.renderFront(c,w,h,selectedScene,selectedMode,intensity,saveBattery);
-        if(!clean) {
-            labelPaint.setStyle(Paint.Style.FILL);
-            labelPaint.setColor(0xA0000016);
-            c.drawRoundRect(new RectF(w*.07f,h-97,w*.93f,h-19),18,18,labelPaint);
-            labelPaint.setTypeface(android.graphics.Typeface.create("sans-serif-medium",1));
-            labelPaint.setTextAlign(Paint.Align.CENTER);
-            labelPaint.setTextSize(14f*getResources().getDisplayMetrics().scaledDensity);
-            labelPaint.setColor(0xFFF2E9FF);
-            c.drawText(selectedName,w/2f,h-67,labelPaint);
-            labelPaint.setTextSize(11f*getResources().getDisplayMetrics().scaledDensity);
-            labelPaint.setColor(0xFFE4CCE8);
-            c.drawText(animate?"Atmosphère : "+atmosphere.currentWeather(selectedMode,selectedScene):"Atmosphère désactivée",w/2f,h-40,labelPaint);
-        }
         if(animate && isShown() && getWindowVisibility()==VISIBLE) postInvalidateDelayed(saveBattery?50L:33L);
     }
     @Override protected void onDetachedFromWindow() {
@@ -178,7 +169,9 @@ public final class AlienStageView extends View {
         float scale=Math.max(w/b.getWidth(),h/b.getHeight());
         float sw=b.getWidth()*scale,sh=b.getHeight()*scale;
         float sway=(float)Math.sin(SystemClock.uptimeMillis()*.00013f)*w*.012f+(headX-.5f)*w*.018f;
+        sway=Math.max((w-sw)*.5f,Math.min((sw-w)*.5f,sway));
         paint.setAlpha(255);
-        c.drawBitmap(b,null,new RectF((w-sw)/2f+sway,(h-sh)/2f,(w+sw)/2f+sway,(h+sh)/2f),paint);
+        area.set((w-sw)/2f+sway,(h-sh)/2f,(w+sw)/2f+sway,(h+sh)/2f);
+        c.drawBitmap(b,null,area,paint);
     }
 }

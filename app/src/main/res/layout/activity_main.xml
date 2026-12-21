@@ -1,37 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
-    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
-    android:background="#050513">
-    <TextView android:id="@+id/header" android:layout_width="match_parent" android:layout_height="58dp"
-        android:gravity="center" android:text="Nous sommes le peuple de Pluthor" android:textColor="#E6C6FF"
-        android:textSize="19sp" android:textStyle="bold" />
-    <FrameLayout android:id="@+id/stageFrame" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-        <fr.chk.alienlive.AlienStageView android:id="@+id/alienStage"
-            android:layout_width="match_parent" android:layout_height="match_parent" />
-    </FrameLayout>
-    <LinearLayout android:id="@+id/controlPanel" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:padding="13dp" android:orientation="vertical" android:background="@drawable/panel">
-        <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Préparation caméra…" android:textColor="#D5C9E7" android:gravity="center" android:textSize="12sp" android:padding="4dp"/>
-        <TextView android:id="@+id/faceDiagnostics" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:visibility="gone"
-            android:text="Test caméra : ouvre les yeux, ferme les yeux, parle et lève la tête"
-            android:textColor="#BCE8EC" android:gravity="center" android:textSize="12sp"
-            android:padding="8dp" android:background="#231C40" />
-        <Button android:id="@+id/buttonLive" android:layout_width="match_parent" android:layout_height="50dp"
-            android:text="PLEIN ÉCRAN — LIVE" android:background="@drawable/btn_primary" android:textAllCaps="false" android:textColor="#FFFFFF" />
-        <Button android:id="@+id/buttonLipMic" android:layout_width="match_parent" android:layout_height="48dp"
-            android:text="Synchroniser les lèvres au micro • wLipSync" android:textAllCaps="false" android:textColor="#FFFFFF" />
-        <Button android:id="@+id/buttonVoice" android:layout_width="match_parent" android:layout_height="50dp"
-            android:text="Activer la voix extraterrestre — appui long : réglages" android:textAllCaps="false" android:textColor="#FFFFFF" />
-        <LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:gravity="center" android:orientation="horizontal">
-            <Button android:id="@+id/buttonAlien" android:layout_width="0dp" android:layout_height="50dp" android:layout_weight="1"
-                android:text="Personnages" android:textAllCaps="false" android:textColor="#FFFFFF" />
-            <Button android:id="@+id/buttonScene" android:layout_width="0dp" android:layout_height="50dp" android:layout_weight="1"
-                android:text="Décors" android:textAllCaps="false" android:textColor="#FFFFFF" />
-            <Button android:id="@+id/buttonVoiceMenu" android:layout_width="0dp" android:layout_height="50dp" android:layout_weight="1"
-                android:text="Voix" android:textAllCaps="false" android:textColor="#FFFFFF" />
-            <Button android:id="@+id/buttonSettings" android:layout_width="0dp" android:layout_height="50dp" android:layout_weight="1"
-                android:text="Réglages" android:textAllCaps="false" android:textColor="#FFFFFF" />
-        </LinearLayout>
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@color/studio_bg">
+    <LinearLayout android:id="@+id/header" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:gravity="center_vertical"
+        android:paddingLeft="14dp" android:paddingRight="12dp" android:paddingTop="7dp" android:paddingBottom="7dp">
+        <ImageView android:layout_width="36dp" android:layout_height="36dp"
+            android:src="@drawable/studio_orbit" android:importantForAccessibility="no"/>
+        <TextView style="@style/StudioTitle" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginLeft="8dp"
+            android:text="Pluthor" android:textSize="21sp" android:maxLines="1" android:ellipsize="end"/>
+        <ImageButton android:id="@+id/buttonSettings" android:layout_width="48dp" android:layout_height="48dp"
+            android:layout_marginRight="6dp" android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:contentDescription="Réglages" android:src="@drawable/studio_sliders"/>
+        <Button android:id="@+id/buttonLive" style="@style/StudioPrimary" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:drawableLeft="@drawable/studio_expand" android:drawablePadding="6dp"
+            android:paddingLeft="15dp" android:paddingRight="15dp"
+            android:text="Live" android:contentDescription="Live en plein écran. Appui long ou retour pour quitter."/>
     </LinearLayout>
+    <FrameLayout android:id="@+id/stageFrame" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1">
+        <fr.chk.alienlive.AlienStageView android:id="@+id/alienStage"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+    </FrameLayout>
+    <fr.chk.alienlive.StudioDock android:id="@+id/controlPanel" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:overScrollMode="ifContentScrolls">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:paddingLeft="14dp" android:paddingRight="14dp" android:paddingTop="11dp"
+            android:paddingBottom="6dp" android:orientation="vertical">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical">
+                <TextView android:id="@+id/characterName" style="@style/StudioTitle" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="wrap_content"
+                    android:textSize="17sp" android:maxLines="1" android:ellipsize="end"/>
+                <TextView android:id="@+id/renderMode" style="@style/StudioSection" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:textSize="11sp" android:layout_marginLeft="6dp"/>
+            </LinearLayout>
+            <TextView android:id="@+id/sceneName" style="@style/StudioHint" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1" android:textSize="12sp"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:paddingTop="6dp" android:paddingBottom="9dp" android:gravity="center_vertical">
+                <TextView android:id="@+id/status" style="@style/StudioHint" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_height="wrap_content" android:maxLines="2"
+                    android:ellipsize="end" android:text="Préparation de la caméra…" android:textSize="12sp"/>
+                <ProgressBar android:id="@+id/lipMeter" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="64dp" android:layout_height="10dp" android:layout_marginLeft="8dp"
+                    android:contentDescription="Ouverture des lèvres" android:max="100" android:progressTint="@color/studio_accent"/>
+                <TextView android:id="@+id/lipValue" style="@style/StudioSection" android:textSize="12sp"
+                    android:layout_width="wrap_content" android:minWidth="46dp" android:gravity="end"
+                    android:layout_height="wrap_content" android:text="0 %"/>
+            </LinearLayout>
+            <TextView android:id="@+id/faceDiagnostics" style="@style/StudioHint" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:visibility="gone" android:padding="10dp"
+                android:layout_marginBottom="8dp" android:background="@drawable/studio_card"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+                <Button android:id="@+id/buttonLipMic" style="@style/StudioButton" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginRight="4dp"
+                    android:text="Micro coupé"/>
+                <Button android:id="@+id/buttonVoice" style="@style/StudioButton" android:layout_width="0dp"
+                    android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp"
+                    android:text="Effet vocal"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp">
+                <Button android:id="@+id/buttonAlien" style="@style/StudioTab" android:drawableTop="@drawable/studio_avatars" android:text="Avatars"/>
+                <Button android:id="@+id/buttonScene" style="@style/StudioTab" android:drawableTop="@drawable/studio_scenes" android:text="Décors"/>
+                <Button android:id="@+id/buttonVoiceMenu" style="@style/StudioTab" android:drawableTop="@drawable/studio_audio" android:text="Voix"/>
+                <Button android:id="@+id/buttonCalibrate" style="@style/StudioTab" android:drawableTop="@drawable/studio_focus" android:text="Calibrer"/>
+            </LinearLayout>
+        </LinearLayout>
+    </fr.chk.alienlive.StudioDock>
 </LinearLayout>

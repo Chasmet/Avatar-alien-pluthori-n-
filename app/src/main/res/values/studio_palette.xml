@@ -1,0 +1,8 @@
+<resources>
+    <color name="studio_bg">#090D17</color>
+    <color name="studio_surface">#131C2B</color>
+    <color name="studio_edge">#273448</color>
+    <color name="studio_accent">#62E7C3</color>
+    <color name="studio_text">#F3F7FF</color>
+    <color name="studio_muted">#A5B5CA</color>
+</resources>

@@ -86,7 +86,7 @@ public final class GlbCollection {
         byte[] h=new byte[20];
         try(RandomAccessFile raf=new RandomAccessFile(file,"r")){
             raf.readFully(h);
-            if(getInt(h,0)!=0x46546c67||getInt(h,4)!=2||Integer.toUnsignedLong(getInt(h,8))!=file.length())
+            if(getInt(h,0)!=0x46546c67||getInt(h,4)!=2||(getInt(h,8)&0xffffffffL)!=file.length())
                 throw new Exception("Le fichier n'est pas un GLB 2.0 valide");
             int jsonSize=getInt(h,12);
             if(getInt(h,16)!=0x4e4f534a||jsonSize<10||jsonSize>3*1024*1024
@@ -110,7 +110,7 @@ public final class GlbCollection {
             if(gltf.getJSONArray("meshes").length()>150)throw new Exception("Trop de maillages dans ce GLB");
             raf.seek(20L+jsonSize);
             byte[] chunk=new byte[8];raf.readFully(chunk);
-            long dataSize=Integer.toUnsignedLong(getInt(chunk,0));
+            long dataSize=(getInt(chunk,0)&0xffffffffL);
             if(getInt(chunk,4)!=0x004e4942||dataSize<8
                     ||28L+jsonSize+dataSize>file.length())throw new Exception("Données 3D manquantes");
         }
