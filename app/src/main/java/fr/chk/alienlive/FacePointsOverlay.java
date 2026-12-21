@@ -26,7 +26,7 @@ public final class FacePointsOverlay extends View {
     private int dragging=-1, selected=2;
     private float zoom=1f,offsetX=0f,offsetY=0f;
     private float pointerDistance=0f,lastCenterX=0f,lastCenterY=0f;
-    private float modelAspect,downX,downY;
+    private float modelAspect,downX,downY,grabX,grabY;
     private boolean pressedHandle,moving,placeSelected;
     private boolean precision=false,pinching=false;
     private static final int[] COLORS={0xFF67E8F9,0xFF67E8F9,0xFFFFA5D4};
@@ -175,6 +175,7 @@ public final class FacePointsOverlay extends View {
         if(action==MotionEvent.ACTION_DOWN){
             dragging=-1;pinching=false;moving=false;
             downX=event.getX();downY=event.getY();
+            grabX=grabY=0f;
             float min=Float.MAX_VALUE;
             int nearest=-1;
             for(int i=0;i<3;i++){
@@ -188,6 +189,11 @@ public final class FacePointsOverlay extends View {
             pressedHandle=!placeSelected&&min<Math.pow((precision?22f:30f)*density,2);
             if(pressedHandle){
                 selected=nearest;dragging=selected;
+                // Garder le décalage entre le doigt et le viseur, notamment
+                // quand on saisit le bord pour ne pas cacher la bouche.
+                float[] p=settings.point(selected);
+                grabX=screenX(p[0])-downX;
+                grabY=screenY(p[1])-downY;
                 listener.onSelect();
                 getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();return true;
@@ -227,7 +233,7 @@ public final class FacePointsOverlay extends View {
             if(dragging>=0&&!pinching){
                 if(!moving&&Math.hypot(event.getX()-downX,event.getY()-downY)<4f*density)return true;
                 moving=true;
-                float x=normalizedX(event.getX()),y=normalizedY(event.getY());
+                float x=normalizedX(event.getX()+grabX),y=normalizedY(event.getY()+grabY);
                 settings.setPoint(dragging,x,y);
                 listener.onMove(dragging,x,y);
                 invalidate();return true;
@@ -239,7 +245,7 @@ public final class FacePointsOverlay extends View {
         }
         if(action==MotionEvent.ACTION_UP){
             if(dragging>=0&&!pinching&&(moving||!pressedHandle)){
-                float x=normalizedX(event.getX()),y=normalizedY(event.getY());
+                float x=normalizedX(event.getX()+grabX),y=normalizedY(event.getY()+grabY);
                 settings.setPoint(dragging,x,y);
                 listener.onMove(dragging,x,y);
                 listener.onRelease();

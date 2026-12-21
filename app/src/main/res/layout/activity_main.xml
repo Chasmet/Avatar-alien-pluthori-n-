@@ -50,16 +50,26 @@
                     android:layout_width="wrap_content" android:minWidth="46dp" android:gravity="end"
                     android:layout_height="wrap_content" android:text="0 %"/>
             </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:gravity="center_vertical" android:paddingBottom="7dp">
+                <TextView android:id="@+id/audioStatus" style="@style/StudioSection" android:textSize="12sp"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                    android:text="Son coupé · active Voix alien pour parler"/>
+                <ProgressBar android:id="@+id/outputMeter" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="104dp" android:layout_height="10dp" android:layout_marginLeft="8dp"
+                    android:visibility="gone" android:max="60" android:progressTint="@color/studio_accent"
+                    android:contentDescription="Niveau de la voix transformée"/>
+            </LinearLayout>
             <TextView android:id="@+id/faceDiagnostics" style="@style/StudioHint" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:visibility="gone" android:padding="10dp"
                 android:layout_marginBottom="8dp" android:background="@drawable/studio_card"/>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
                 <Button android:id="@+id/buttonLipMic" style="@style/StudioButton" android:layout_width="0dp"
                     android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginRight="4dp"
-                    android:text="Micro coupé"/>
+                    android:text="Lèvres seules"/>
                 <Button android:id="@+id/buttonVoice" style="@style/StudioButton" android:layout_width="0dp"
                     android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="4dp"
-                    android:text="Effet vocal"/>
+                    android:text="Voix alien"/>
             </LinearLayout>
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="5dp">
                 <Button android:id="@+id/buttonAlien" style="@style/StudioTab" android:drawableTop="@drawable/studio_avatars" android:text="Avatars"/>

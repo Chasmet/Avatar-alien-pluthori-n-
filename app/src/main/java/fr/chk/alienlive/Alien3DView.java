@@ -30,6 +30,7 @@ import javax.microedition.khronos.opengles.GL10;
 public final class Alien3DView extends GLSurfaceView {
     public interface Status { void onReady(); void onError(String message); }
     private final StageRenderer renderer;
+    private final boolean liveStage;
     private volatile float yaw,pitch,blinkLeft,blinkRight;
     private final Object poseLock=new Object();
     private float roll,mouth,x=.5f,y=.5f,spokenRound,spokenWide;
@@ -91,9 +92,13 @@ public final class Alien3DView extends GLSurfaceView {
     };
     private volatile boolean useHead=true;
 
-    public Alien3DView(Context context,Status status){this(context,status,true);}
+    public Alien3DView(Context context,Status status){this(context,status,true,true);}
     public Alien3DView(Context context, Status status,boolean aboveWindow){
+        this(context,status,aboveWindow,false);
+    }
+    private Alien3DView(Context context,Status status,boolean aboveWindow,boolean stage){
         super(context);
+        liveStage=stage;
         setEGLContextClientVersion(2);
         setEGLConfigChooser(8,8,8,8,16,0);
         getHolder().setFormat(PixelFormat.TRANSLUCENT);
@@ -235,7 +240,7 @@ public final class Alien3DView extends GLSurfaceView {
             uniform vec2 uShapeMask;
             varying mediump vec2 vUv;
             varying mediump float vLight;
-            varying mediump vec3 vInnerLip;
+            varying mediump vec4 vInnerLip;
             float region(vec2 d,vec2 radius) {
                 vec2 t=d/radius;
                 return exp(-dot(t,t));
@@ -252,7 +257,7 @@ public final class Alien3DView extends GLSurfaceView {
                     float d=max(.00001,uRig.x);
                     vec3 q=aPos+aMouthMorph*uMouthWeight+aBlinkMorph*eyeBlink;
                     q+=aRoundMorph*uDetail.z+aWideMorph*uDetail.w;
-                    vInnerLip=vec3(0.);
+                    vInnerLip=vec4(0.);
                     if(uRig.w>.5){
                         vec2 lips=(uv-uMouthPoint)*scale/d;
                         vec2 eyesL=(uv-uEyePoints.xy)*scale/d;
@@ -268,12 +273,24 @@ public final class Alien3DView extends GLSurfaceView {
                         // Never drive a fallback jaw on top of a native morph.
                         // A continuous field prevents a tear between the two lips.
                         float jaw=uLip*uSurface.w;
-                        float lower=1.-smoothstep(-.074,.042,lips.y);
-                        float chin=region(lips+vec2(0.,.17),vec2(.45,.37))*face;
-                        q.y+=d*(jaw*(.022*(1.-lower)*oral-.205*lower*chin)
-                            +.064*smile*corner*oral);
-                        q.z+=d*(.046*shape.x*oral-.046*jaw*lower*chin);
-                        q.x+=d*oral*(lips.x*(.10*smile-.34*shape.x+.29*shape.y)+.043*uCorners.z);
+                        // The jaw carries the chin, but the corners stay attached
+                        // to the cheeks. Compression at the seam restores lip volume.
+                        float lower=1.-smoothstep(-.044,.034,lips.y);
+                        float chin=region(lips+vec2(0.,.135),vec2(.43,.39))*face;
+                        float hinge=1.-smoothstep(.08,.47,abs(lips.x));
+                        float part=jaw*(.025*(1.-lower)*oral*hinge-
+                                             .186*lower*chin*mix(.25,1.,hinge));
+                        q.y+=d*(part+.064*smile*corner*oral);
+                        float rim=region(lips,vec2(.32,.09))*face;
+                        q.z+=d*(.063*shape.x*oral-.046*jaw*lower*chin+
+                                  .020*rim*jaw*(1.-4.*lower*(1.-lower)));
+                        q.x+=d*oral*(lips.x*(.10*smile-.43*shape.x+.29*shape.y)+.043*uCorners.z);
+                        // Measure distance AFTER jaw motion. Interpolating this
+                        // on the triangles avoids painting an elongated black spot
+                        // across stretched UVs. Other expressions move with the skin.
+                        float aperture=.318*(1.-.29*uDetail.z+.06*uDetail.w);
+                        vInnerLip=vec4(clamp(vec2(lips.x/aperture,lips.y+part),
+                                             vec2(-4.),vec2(4.)),jaw*face,uDetail.z);
                         float le=region(eyesL,vec2(.245,.159))*face;
                         float re=region(eyesR,vec2(.245,.159))*face;
                         q.y-=d*uSurface.y*(eyesL.y*le*uBlinkWeight.y+
@@ -283,7 +300,6 @@ public final class Alien3DView extends GLSurfaceView {
                                          +uDetail.y*region(eyesL+vec2(0.,.41),vec2(.26,.26)));
                         q.y+=d*.034*cheek;
                         q.z+=d*.022*cheek;
-                        vInnerLip=vec3(clamp(lips/vec2(.30,.056),vec2(-4.),vec2(4.)),jaw*face);
                         // Pivot below the jaw, not halfway up the export or at world Z=0.
                         float gap=(mid.y-uMouthPoint.y)*scale.y/d;
                         float neck=smoothstep(-.83,-.17,lips.y)*(1.-smoothstep(1.11,1.93,abs(head.x)));
@@ -340,7 +356,9 @@ public final class Alien3DView extends GLSurfaceView {
                     pos.yz+=weight*(d*uJaw.y+vec2(-d.y,d.x)*uJaw.x);
                     pos.y+=uLip*scale.y*.008*(1.-lower)*lipMask;
                 }
-                vInnerLip=vec3(lip.x/uJaw.w,lip.y/.012,uLip);
+                float span=max(.001,uJaw.w);
+                vInnerLip=vec4(lip.x/(span*(1.-.27*uDetail.z+.06*uDetail.w)),
+                               (lip.y+(pos.y-aPos.y)/scale.y)*.30/span,uLip*front,uDetail.z);
                 vUv=aUv;vTint=aTint;
                 vLight=.86+.14*max(0.,pos.z);
                 gl_Position=uMvp*vec4(pos,1.);
@@ -350,7 +368,7 @@ public final class Alien3DView extends GLSurfaceView {
             precision mediump float;
             varying vec2 vUv;
             varying float vLight;
-            varying vec3 vInnerLip;
+            varying vec4 vInnerLip;
             uniform sampler2D uTexture;
             uniform vec4 uBase;
             uniform float uUseTexture;
@@ -362,10 +380,33 @@ public final class Alien3DView extends GLSurfaceView {
                 if(uCutoff<0.)c.a=1.;
                 else if(c.a<uCutoff)discard;
                 else if(uCutoff>.001)c.a=1.;
-                // The shade follows the actual deformed mesh, including yaw.
-                if(vInnerLip.z>0.){
-                    float depth=1.-smoothstep(.18,1.,dot(vInnerLip.xy,vInnerLip.xy));
-                    c.rgb*=1.-.84*depth*smoothstep(.03,.65,vInnerLip.z);
+                // Local lip coordinates in units of eye spacing. Native rigs
+                // and closed mouths bypass all inner-mouth lighting.
+                float jaw=vInnerLip.z;
+                float x=abs(vInnerLip.x),y=vInnerLip.y;
+                if(jaw>.015 && x<1.04 && y>-.24 && y<.065){
+                    float roundness=vInnerLip.w;
+                    float arch=max(0.,1.-x*x);
+                    float band=arch*(1.+(.52+.35*roundness)*x*x);
+                    float upper=jaw*band*(.018+.013*smoothstep(.03,.31,x)-.037*x*x);
+                    float lower=-jaw*band*(.153+.017*roundness);
+                    float edge=min(upper-y,y-lower);
+                    float fade=smoothstep(.015,.19,jaw)*(1.-smoothstep(.77,1.02,x));
+                    float inside=smoothstep(-.007,.010,edge)*fade;
+                    // Recessed palate, soft reflected light on the tongue and
+                    // a narrow curved enamel edge in shadow just below the top lip.
+                    float base=(y-lower)/max(.001,upper-lower);
+                    float tongue=(1.-smoothstep(.07,.38,base))*arch;
+                    vec3 shade=vec3(.059,.026,.046)+vec3(.164,.051,.056)*tongue;
+                    float gum=upper-y;
+                    float groove=smoothstep(.37,.51,abs(fract(x*(3.25+x*1.1))-.5));
+                    float enamel=min(.042,(upper-lower)*.32)*(1.-.10*groove)*arch;
+                    float teeth=smoothstep(-.004,.012,gum)*
+                                (1.-smoothstep(enamel-.008,enamel+.004,gum));
+                    teeth*=smoothstep(.09,.46,jaw)*(1.-.94*roundness)*(1.-.15*groove);
+                    shade=mix(shade,vec3(.58,.52,.49),teeth*arch);
+                    float gloss=(1.-smoothstep(.004,.022,abs(y-lower+.019)))*arch;
+                    c.rgb=mix(c.rgb*(1.+.14*gloss*fade),shade,inside);
                 }
                 gl_FragColor=vec4(c.rgb*vLight,c.a);
             }
@@ -538,6 +579,13 @@ public final class Alien3DView extends GLSurfaceView {
             }
             boolean valid=imported&&!neutral&&cal!=null&&cal.hasRig()&&
                 ModelRig.plausible(le[0],le[1],re[0],re[1],mo[0],mo[1],aspect);
+            // A bust has the mouth and both eyes in the top third. Anchor
+            // the cut edge to the stage floor. Recognition, point editing and
+            // all calibration previews retain their centred inverse projection.
+            if(liveStage&&valid&&!still&&mo[1]>.67f&&aspect<1f){
+                float margin=Math.max(0f,(viewportH-customScale*faceHeight)*.5f);
+                Matrix.translateM(root,0,0f,-margin,0f);
+            }
             float distance=valid?(re[0]-le[0])*faceWidth:1f;
             if(valid&&(depthOwner!=cal||depthRevision!=cal.pointRevision)){
                 depthOwner=cal;depthRevision=cal.pointRevision;

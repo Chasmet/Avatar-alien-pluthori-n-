@@ -14,15 +14,22 @@ public final class AlienData {
     };
     public static final String[] SCENES = {
         "Passerelle de Pluthor", "Espace profond", "Monde annunaki", "Décor personnalisé",
-        "Grotte des cristaux", "Forêt bioluminescente", "Cité orbitale", "Désert aux deux lunes"
+        "Grotte des cristaux", "Forêt bioluminescente", "Cité orbitale", "Désert aux deux lunes",
+        "Les anneaux d’Iris", "La porte de Vanta", "Les abysses de Nacre"
     };
     public static final int[] BACKGROUNDS = {
         R.drawable.scene_bridge,R.drawable.scene_space,R.drawable.scene_annunaki,R.drawable.scene_bridge,
         R.drawable.scene_crystal_cavern,R.drawable.scene_bioluminescent_forest,
-        R.drawable.scene_orbital_city,R.drawable.scene_two_moons
+        R.drawable.scene_orbital_city,R.drawable.scene_two_moons,
+        R.drawable.scene_iris_sea,R.drawable.scene_vanta_gate,R.drawable.scene_nacre_abyss
     };
     public static final int CUSTOM_CHARACTER=5;
     public static final int CUSTOM_SCENE=3;
+    // These IDs are persisted in preferences. Never reorder SCENES for presentation.
+    public static final int IRIS=8, VANTA=9, NACRE=10;
+    public static boolean hasWorldLayer(int scene) {
+        return scene==IRIS || scene==VANTA || scene==NACRE;
+    }
     public static java.io.File file(Context c,boolean scene){
         return new java.io.File(c.getFilesDir(),scene?"custom-scene.webp":"custom-character.webp");
     }

@@ -64,4 +64,29 @@ public class LipSyncTest {
             }
         }finally{engine.stop();}
     }
+
+    @Test public void delayedSampleStopsAndSwitchesToVoiceAndLips() throws Exception {
+        assumeTrue(Build.VERSION.SDK_INT>=28);
+        var instrumentation=InstrumentationRegistry.getInstrumentation();
+        instrumentation.getUiAutomation().grantRuntimePermission(
+            instrumentation.getTargetContext().getPackageName(),Manifest.permission.RECORD_AUDIO);
+        VoiceEngine engine=new VoiceEngine(null);
+        try {
+            short[] test=new short[6543];
+            assertTrue(engine.startSample(test));
+            long end=android.os.SystemClock.elapsedRealtime()+5000;
+            while(engine.isRunning()&&android.os.SystemClock.elapsedRealtime()<end)Thread.sleep(25);
+            assertFalse(engine.isRunning());
+            assertEquals(test.length,engine.sampleCount());
+            engine.stop();
+            assertEquals(test.length,engine.sampleCount());
+            assertTrue(engine.start(true,true));
+            Thread.sleep(250);
+            assertTrue(engine.isRunning());
+            assertEquals(0,engine.sampleCount());
+            assertTrue(engine.start(false,true));
+            assertTrue(engine.isRunning());
+        } finally {engine.stop();}
+        assertEquals(0f,engine.getOutputLevel(),0f);
+    }
 }

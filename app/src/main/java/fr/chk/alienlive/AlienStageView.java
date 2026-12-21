@@ -165,13 +165,18 @@ public final class AlienStageView extends View {
         // No persistent render loop once the Activity is no longer visible.
     }
     private void drawCover(Canvas c,Bitmap b,float w,float h){
-        // Cadre et proportions identiques à la version stable.
+        boolean world=animate && AlienData.hasWorldLayer(selectedScene);
         float scale=Math.max(w/b.getWidth(),h/b.getHeight());
+        if(world)scale*=1.04f; // Marge de mouvement, même en portrait 9:16.
         float sw=b.getWidth()*scale,sh=b.getHeight()*scale;
-        float sway=(float)Math.sin(SystemClock.uptimeMillis()*.00013f)*w*.012f+(headX-.5f)*w*.018f;
+        double time=SystemClock.uptimeMillis()*.00013;
+        float sway=animate ? (float)Math.sin(time)*w*.012f+(headX-.5f)*w*.018f : 0f;
         sway=Math.max((w-sw)*.5f,Math.min((sw-w)*.5f,sway));
+        float rise=world ? h*((float)Math.cos(time*.67)*.005f+(headY-.5f)*.012f) : 0f;
+        rise=Math.max((h-sh)*.5f,Math.min((sh-h)*.5f,rise));
         paint.setAlpha(255);
-        area.set((w-sw)/2f+sway,(h-sh)/2f,(w+sw)/2f+sway,(h+sh)/2f);
+        area.set((w-sw)/2f+sway,(h-sh)/2f+rise,(w+sw)/2f+sway,(h+sh)/2f+rise);
         c.drawBitmap(b,null,area,paint);
+        if(world)atmosphere.renderWorld(c,area,selectedScene,intensity,saveBattery);
     }
 }

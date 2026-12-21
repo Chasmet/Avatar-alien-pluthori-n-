@@ -39,7 +39,7 @@ public final class FaceCalibrationActivity extends Activity {
     private FaceTracker tracker;
     private FacePointsOverlay overlay;
     private TextView diagnostics,note,openingLabel,zoomStatus,pointInfo;
-    private ProgressBar opening;
+    private ProgressBar opening,guideProgress;
     private FrameLayout workspace;
     private View titleView,instructionsView,optionsView,precisionTools;
     private boolean focused,quickLips,permissionAsked,resumed,lipContours,frontal=true;
@@ -54,7 +54,10 @@ public final class FaceCalibrationActivity extends Activity {
     private final Runnable reloadFace=()->{if(glb!=null)glb.refreshFaceRig();};
     private final LipCalibrationCapture capture=new LipCalibrationCapture();
     private final Runnable timeout=()->showResult(capture.timeout());
-    private final Runnable expired=()->clearFace("Visage perdu. Regarde la caméra.");
+    private final Runnable interrupted=()->{
+        if(capture.guiding())cancelCapture("Suivi interrompu. Éclaire ton visage et relance le guide.");
+    };
+    private final Runnable expired=()->clearFace("Visage perdu. Regarde la caméra.",true);
     private long lastFace,lastDiagnostics,frameTime;
     private float trackedX=.5f,trackedY=.5f,trackedRoll,lipWidth,lipRound;
     private float detectedMouth,eyeLeftOpen=-1f,eyeRightOpen=-1f,facePitch;
@@ -79,6 +82,7 @@ public final class FaceCalibrationActivity extends Activity {
         diagnostics=findViewById(R.id.calDiagnostics);
         note=findViewById(R.id.calCaptureNote);
         opening=findViewById(R.id.calOpening);
+        guideProgress=findViewById(R.id.calGuideProgress);
         openingLabel=findViewById(R.id.calOpeningLabel);
         camera=findViewById(R.id.calCamera);
         camera.setScaleX(-1f);
@@ -114,7 +118,7 @@ public final class FaceCalibrationActivity extends Activity {
                     modelReady=true;
                     overlay.setModelAspect(glb.modelAspect());
                     overlay.setVisibility(focused&&previewStart==0?View.VISIBLE:View.INVISIBLE);
-                    if(focused&&current.hasRig())overlay.post(FaceCalibrationActivity.this::frameModelFace);
+                    if(current.hasRig())overlay.post(FaceCalibrationActivity.this::frameModelFace);
                     updateRigStatus();
                 }
                 @Override public void onError(String error){
@@ -145,6 +149,12 @@ public final class FaceCalibrationActivity extends Activity {
             addSlider(sliders,"Fluidité du suivi",current.smoothing,v->current.smoothing=v);
             addSlider(sliders,"Amplitude de la tête",current.headRange,v->current.headRange=v);
         }
+        findViewById(R.id.calGuided).setOnClickListener(v->{
+            if(capture.running()||capture.needsOpen())return;
+            capture.beginGuided(SystemClock.uptimeMillis());
+            guideStep("1 / 3   •   Ferme les lèvres sans les serrer.");
+            ((ScrollView)findViewById(R.id.calScroll)).smoothScrollTo(0,workspace.getTop());
+        });
         findViewById(R.id.calNeutral).setOnClickListener(v->beginCapture(false));
         findViewById(R.id.calMouthOpen).setOnClickListener(v->beginCapture(true));
         findViewById(R.id.calCancelMeasure).setOnClickListener(v->cancelCapture("Mesure annulée. Les réglages précédents sont conservés."));
@@ -274,7 +284,7 @@ public final class FaceCalibrationActivity extends Activity {
             rigSearching=false;
             if(current.autoRig){
                 pointMask=7;
-                if(focused)overlay.post(this::frameModelFace);
+                overlay.post(this::frameModelFace);
             }
             overlay.invalidate();
             updatePointInfo();
@@ -287,12 +297,13 @@ public final class FaceCalibrationActivity extends Activity {
         precisionTools.addOnLayoutChangeListener(resize);
         findViewById(R.id.calScroll).addOnLayoutChangeListener(resize);
         overlay.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
-            if(focused&&current.hasRig()&&pointMask==7&&(r-l!=or-ol||b-t!=ob-ot))frameModelFace();
+            if(r-l!=or-ol||b-t!=ob-ot)frameModelFace();
         });
     }
 
     private void frameModelFace(){
-        if(focused&&modelReady&&current.hasRig()&&pointMask==7)overlay.frameFace();
+        // En mode lèvres, cadrer le visage même quand les repères sont masqués.
+        if(modelReady&&current.hasRig()&&pointMask==7&&(focused||rigProblem()==null))overlay.frameFace();
     }
 
     private void fitEditor(){
@@ -335,6 +346,7 @@ public final class FaceCalibrationActivity extends Activity {
         }else{
             workspace.getLayoutParams().height=dp(204);
             workspace.requestLayout();
+            overlay.post(this::frameModelFace);
             startTracking();
             renderDiagnostics();
         }
@@ -415,7 +427,7 @@ public final class FaceCalibrationActivity extends Activity {
             }
             @Override public void onExpression(float yaw,float pitch,float leftBlink,float rightBlink){
                 facePitch=pitch*28f;
-                frontal=Math.abs(yaw)<.68f && Math.abs(facePitch)<20f;
+                frontal=Math.abs(yaw)<.72f && Math.abs(facePitch)<24f;
                 float a=current.blink(leftBlink),b=current.blink(rightBlink);
                 if(!current.independentEyes){float both=(a+b)*.5f;a=both;b=both;}
                 if(glb!=null)glb.setExpression(focused&&freezeMotion?0f:current.head(yaw),
@@ -445,7 +457,12 @@ public final class FaceCalibrationActivity extends Activity {
                     detectedMouth=mouth;
                     updateHandler.removeCallbacks(expired);
                     updateHandler.postAtTime(expired,now+450L);
-                    if(capture.running())showResult(capture.add(now,mouth,validFace()));
+                    if(capture.running()){
+                        boolean valid=validFace();
+                        if(valid)updateHandler.removeCallbacks(interrupted);
+                        showResult(capture.add(now,mouth,valid));
+                        if(capture.guiding())guideProgress.setProgress(capture.progress());
+                    }
                     renderPose();
                     if(now-lastDiagnostics>=100L){
                         lastDiagnostics=now;
@@ -456,7 +473,7 @@ public final class FaceCalibrationActivity extends Activity {
             @Override public void onStatus(String status){
                 runOnUiThread(()->{
                     if(!resumed)return;
-                    if(status.startsWith("Visage non détecté"))clearFace("Visage perdu. Regarde la caméra.");
+                    if(status.startsWith("Visage non détecté"))expired.run();
                     else {faceStatus=status;renderDiagnostics();}
                 });
             }
@@ -489,6 +506,11 @@ public final class FaceCalibrationActivity extends Activity {
         boolean busy=capture.running();
         boolean partial=busy||capture.needsOpen();
         boolean available=!busy&&validFace();
+        View guide=findViewById(R.id.calGuided);
+        guide.setVisibility(partial?View.GONE:View.VISIBLE);
+        guide.setEnabled(findViewById(R.id.calAllowCamera).getVisibility()!=View.VISIBLE);
+        guideProgress.setVisibility(capture.guiding()?View.VISIBLE:View.GONE);
+        findViewById(R.id.calManualMeasures).setVisibility(capture.guiding()?View.GONE:View.VISIBLE);
         findViewById(R.id.calNeutral).setEnabled(available);
         findViewById(R.id.calMouthOpen).setEnabled(available&&capture.needsOpen());
         findViewById(R.id.calCancelMeasure).setVisibility(partial?View.VISIBLE:View.GONE);
@@ -498,6 +520,14 @@ public final class FaceCalibrationActivity extends Activity {
         findViewById(R.id.calPrecision).setEnabled(!partial);
         findViewById(R.id.calRigTab).setEnabled(!partial);
         findViewById(R.id.calPrecisionDone).setEnabled(!partial);
+    }
+
+    private void guideStep(String message){
+        note.setText(message);
+        guideProgress.setProgress(capture.progress());
+        updateHandler.removeCallbacks(timeout);
+        updateHandler.postDelayed(timeout,LipCalibrationCapture.GUIDE_STEP_MS);
+        renderDiagnostics();
     }
 
     private void beginCapture(boolean opening){
@@ -514,22 +544,28 @@ public final class FaceCalibrationActivity extends Activity {
 
     private void cancelCapture(String message){
         updateHandler.removeCallbacks(timeout);
+        updateHandler.removeCallbacks(interrupted);
         capture.reset();
         note.setText(message);
-        refreshControls();
+        renderDiagnostics();
     }
 
     private void showResult(LipCalibrationCapture.Result result){
         if(result==LipCalibrationCapture.Result.WAITING)return;
         updateHandler.removeCallbacks(timeout);
         switch(result){
-            case REST -> note.setText("Repos à "+Math.round(capture.rest()*100)+" %. Ouvre grand la bouche puis touche « Ouverte ».");
+            case REST -> {
+                if(capture.guiding())guideStep("2 / 3   •   Dis « aaa » et garde la bouche ouverte.");
+                else note.setText("Repos à "+Math.round(capture.rest()*100)+" %. Ouvre la bouche puis touche « Ouverte ».");
+            }
+            case CHECK_RETURN -> guideStep("3 / 3   •   Referme doucement les lèvres et reste immobile.");
             case OPEN -> {
                 // N'enregistrer qu'une paire complète de mesures, sans altérer l'ancienne en cas d'échec.
                 current.neutralMouth=capture.rest();
                 current.openMouthReference=capture.open();
                 note.setText("Repos "+Math.round(capture.rest()*100)+" %  ·  Ouverture "+Math.round(capture.open()*100)
-                    +" %. Parle pour vérifier le mouvement, puis enregistre.");
+                    +" %. Dis « Papa, oui, maman » pour vérifier les lèvres, puis enregistre.");
+                renderDiagnostics();
             }
             case UNSTABLE -> note.setText("La bouche a trop bougé. Recommence en gardant la pose.");
             case NOT_CLOSED -> note.setText("Rapproche les lèvres sans sourire, puis reprends la mesure au repos.");
@@ -540,7 +576,9 @@ public final class FaceCalibrationActivity extends Activity {
         refreshControls();
     }
 
-    private void clearFace(String message){
+    private void clearFace(String message){clearFace(message,false);}
+
+    private void clearFace(String message,boolean trackingLost){
         updateHandler.removeCallbacks(expired);
         faceStatus=message;
         lastFace=lastDiagnostics=frameTime=0L;
@@ -549,7 +587,12 @@ public final class FaceCalibrationActivity extends Activity {
         lipContours=false;
         detectedMouth=facePitch=0f;
         eyeLeftOpen=eyeRightOpen=-1f;
-        if(capture.running()||capture.needsOpen())cancelCapture("Mesure interrompue. Recommence au repos.");
+        if(capture.guiding()&&trackingLost&&resumed&&camera.isAvailable()&&!focused){
+            // Le délai de perte part de la dernière image valide. Avant la
+            // première détection, laisser le moteur démarrer pendant l'étape.
+            updateHandler.removeCallbacks(interrupted);
+            if(capture.lossDeadline()>0)updateHandler.postAtTime(interrupted,capture.lossDeadline());
+        }else if(capture.running()||capture.needsOpen())cancelCapture("Mesure interrompue. Recommence au repos.");
         if(glb!=null&&previewStart==0L)glb.clearTracking();
         if(portrait!=null)portrait.reset();
         renderDiagnostics();
@@ -558,7 +601,8 @@ public final class FaceCalibrationActivity extends Activity {
     private void renderDiagnostics(){
         boolean valid=validFace();
         if(focused) return;
-        if(lastFace==0L)diagnostics.setText(faceStatus);
+        if(lastFace==0L)diagnostics.setText(capture.guiding()
+                ?"Place le téléphone à hauteur des yeux et éclaire ton visage de face.":faceStatus);
         else if(!valid)diagnostics.setText(frontal?"Dégage tes lèvres et regarde la caméra.":"Replace ta tête face à la caméra.");
         else{
             String l=eyeLeftOpen<0?"—":Math.round(eyeLeftOpen*100f)+" %";
@@ -685,6 +729,10 @@ public final class FaceCalibrationActivity extends Activity {
     }
     @Override public void onBackPressed(){
         if(focused){setFocused(false);return;}
+        if(capture.running()||capture.needsOpen()){
+            cancelCapture("Mesure annulée. Les réglages précédents sont conservés.");
+            return;
+        }
         super.onBackPressed();
     }
     private void addSlider(LinearLayout parent,String title,int initial,ValueChange changed){

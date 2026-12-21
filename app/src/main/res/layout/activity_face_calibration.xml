@@ -173,17 +173,25 @@
         <TextView android:id="@+id/calCaptureNote" style="@style/StudioText"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:minLines="2"
             android:accessibilityLiveRegion="polite" android:paddingTop="4dp" android:paddingBottom="8dp"
-            android:text="Ferme les lèvres, touche « Au repos » et garde la pose un instant."/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal">
+            android:text="Regarde la caméra. Le guide mesure tes lèvres au repos, ouvertes, puis refermées."/>
+        <ProgressBar android:id="@+id/calGuideProgress" style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent" android:layout_height="12dp" android:max="300"
+            android:visibility="gone" android:contentDescription="Avancement du calibrage"
+            android:progressTint="@color/studio_accent" android:progressBackgroundTint="@color/studio_edge"/>
+        <Button android:id="@+id/calGuided" style="@style/StudioPrimary"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="50dp"
+            android:text="Calibrage guidé"/>
+        <LinearLayout android:id="@+id/calManualMeasures"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="6dp" android:orientation="horizontal">
           <Button android:id="@+id/calNeutral" style="@style/StudioButton"
               android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
               android:layout_marginRight="4dp" android:minHeight="52dp" android:padding="6dp"
-              android:text="1. Au repos"/>
+              android:text="1. Au repos" android:textSize="13sp"/>
           <Button android:id="@+id/calMouthOpen" style="@style/StudioButton"
               android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
               android:layout_marginLeft="4dp" android:minHeight="52dp" android:padding="6dp"
-              android:text="2. Ouverte"/>
+              android:text="2. Ouverte" android:textSize="13sp"/>
         </LinearLayout>
         <Button android:id="@+id/calCancelMeasure" style="@style/StudioButton"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp"

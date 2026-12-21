@@ -10,15 +10,15 @@ import android.os.Build;
 import android.os.Process;
 import android.os.SystemClock;
 
-/** Local offline voice effect: granular two-tap pitch shifter and subtle robotic texture.
- *  Plays through the Android media output. It does NOT replace another app's microphone.
- *  Audio output remains within this app; Android does not replace other apps' microphone.
- */
+import android.media.audiofx.AcousticEchoCanceler;
+
+/** Le micro alimente les lèvres et le vocodeur séparément. Le flux de sortie
+ * est destiné à la piste multimédia Android ou à un court test en mémoire. */
 public final class VoiceEngine {
     public interface Listener { void onState(String message); }
-    public static final int SAMPLE_RATE = 44100;
-    private static final float[] PITCH={.68f,.82f,1.18f,1.28f,1f,.53f,.91f,.76f};
-    private static final int RING = 1 << 15;
+    public static final int SAMPLE_RATE=AlienVoiceProcessor.RATE;
+    static final int EFFECT_DELAY_MS=Math.round(1000f*AlienVoiceProcessor.LATENCY_SAMPLES/SAMPLE_RATE);
+    private volatile int captured;
     private final Listener listener;
     private static final int BLOCK=SAMPLE_RATE/100;
     private static final long STALE_MS=180L;
@@ -27,12 +27,19 @@ public final class VoiceEngine {
     private volatile float depth=0.75f, effectMix=0.85f;
     public static final String[] PRESETS = {
         "Pluthor — voix abyssale","Pluthor — souverain","Annunaki — métal",
-        "Spectral — aigu","Voix normale (contrôle)","Colosse — très grave",
+        "Spectral — aigu","Androïde — synthétique","Colosse — très grave",
         "Reptilien — rauque","Oracle — mystérieux"
     };
     public void setDepth(float v){depth=Math.max(0f,Math.min(1f,v));}
     public void setMix(float v){effectMix=Math.max(0f,Math.min(1f,v));}
     public float getLevel(){Session s=active;return s!=null&&s.running?s.level:0f;}
+
+    public float getOutputLevel(){Session s=active;return s!=null&&s.running?s.outputLevel:0f;}
+    public int sampleCount(){return captured;}
+    public synchronized boolean startSample(short[] buffer){
+        if(buffer==null||buffer.length<1)throw new IllegalArgumentException("Extrait vide");
+        return start(false,false,buffer);
+    }
 
     long lastLipAt(){
         Session s=active;
@@ -53,11 +60,17 @@ public final class VoiceEngine {
     @SuppressWarnings("MissingPermission")
     public synchronized boolean start() { return start(true,false); }
 
-    @SuppressWarnings("MissingPermission")
     synchronized boolean start(boolean playback,boolean analyzeLips) {
+        return start(playback,analyzeLips,null);
+    }
+
+    @SuppressWarnings("MissingPermission")
+    private boolean start(boolean playback,boolean analyzeLips,short[] sample) {
         Session s=active;
-        if(s!=null && s.running && (s.player!=null)==playback && (s.analyzer!=null)==analyzeLips)return true;
+        if(sample==null && s!=null && s.sample==null && s.running && (s.player!=null)==playback && (s.analyzer!=null)==analyzeLips)return true;
         if(s!=null)stop(false);
+        captured=0;
+        AcousticEchoCanceler aec=null;
         AudioRecord input=null;
         AudioTrack output=null;
         try {
@@ -66,7 +79,7 @@ public final class VoiceEngine {
             if(minIn<=0 || (playback && minOut<=0)) {state("Audio non pris en charge par ce téléphone");return false;}
             input = new AudioRecord(MediaRecorder.AudioSource.MIC,SAMPLE_RATE,AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT, Math.max(8192,minIn*2));
-            if(input.getState()!=AudioRecord.STATE_INITIALIZED){close(input,output);state("Microphone indisponible");return false;}
+            if(input.getState()!=AudioRecord.STATE_INITIALIZED){close(input,output,aec);state("Microphone indisponible");return false;}
             if(playback){
                 AudioAttributes.Builder a = new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -75,25 +88,37 @@ public final class VoiceEngine {
                 AudioFormat fmt = new AudioFormat.Builder().setSampleRate(SAMPLE_RATE)
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build();
                 output = new AudioTrack(a.build(),fmt,Math.max(BLOCK*4,minOut),AudioTrack.MODE_STREAM,AudioManager.AUDIO_SESSION_ID_GENERATE);
-                if(output.getState()!=AudioTrack.STATE_INITIALIZED){close(input,output);state("Sortie audio indisponible");return false;}
+                if(output.getState()!=AudioTrack.STATE_INITIALIZED){close(input,output,aec);state("Sortie audio indisponible");return false;}
             }
-            Session next=new Session(input,output,analyzeLips);
+            if(playback)aec=echoCanceler(input);
+            Session next=new Session(input,output,analyzeLips,sample,aec);
             input.startRecording();
             if(input.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING){
-                close(input,output);state("Microphone indisponible");return false;
+                close(input,output,aec);state("Microphone indisponible");return false;
             }
             if(playback)output.play();
             active=next;
             next.start();
         } catch (RuntimeException e) {
             active=null;
-            close(input,output);
+            close(input,output,aec);
             state(e instanceof SecurityException?"Autorisation microphone refusée":
                 "Audio non initialisé ("+e.getClass().getSimpleName()+")");
             return false;
         }
-        state(playback?"Voix activée dans CHK":"wLipSync actif • micro seul");
+        state(playback?"Voix transformée · casque conseillé":sample!=null?"Parle pour tester ta voix":"Micro pour les lèvres · son coupé");
         return true;
+    }
+
+    private static AcousticEchoCanceler echoCanceler(AudioRecord input){
+        AcousticEchoCanceler effect=null;
+        try{
+            if(AcousticEchoCanceler.isAvailable()){
+                effect=AcousticEchoCanceler.create(input.getAudioSessionId());
+                if(effect!=null)effect.setEnabled(true);
+            }
+        }catch(RuntimeException ignored){ /* Option matérielle. */ }
+        return effect;
     }
 
     /** Each capture owns its buffers. A delayed read from a previous session
@@ -104,18 +129,16 @@ public final class VoiceEngine {
         final WLipSync analyzer;
         volatile boolean running=true;
         volatile long lastAudioAt;
-        volatile float level;
-        final float[] history,echoHistory;
-        long wrote;
-        int echoAt;
-        float phase,previousInput,highPassed,noiseEnvelope;
+        volatile float level,outputLevel;
+        final AlienVoiceProcessor effect;
+        final short[] sample;
+        final AcousticEchoCanceler aec;
 
-        Session(AudioRecord input,AudioTrack output,boolean analyzeLips){
+        Session(AudioRecord input,AudioTrack output,boolean analyzeLips,short[] sample,AcousticEchoCanceler aec){
             super("CHK-Voice-FX");
-            recorder=input;player=output;
+            recorder=input;player=output;this.sample=sample;this.aec=aec;
             analyzer=analyzeLips?new WLipSync(SAMPLE_RATE):null;
-            history=player==null?null:new float[RING];
-            echoHistory=player==null?null:new float[4096];
+            effect=player==null&&sample==null?null:new AlienVoiceProcessor();
         }
 
         @Override public void run(){
@@ -123,8 +146,11 @@ public final class VoiceEngine {
             try {
                 Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO);
                 short[] in=new short[BLOCK];
-                short[] out=player==null?null:new short[BLOCK];
+                short[] out=effect==null?null:new short[BLOCK];
                 long silentSamples=0L;
+                int filled=0;
+                // Le test saute la latence de la fenêtre pour conserver sa durée exacte.
+                int skip=sample==null?0:AlienVoiceProcessor.LATENCY_SAMPLES;
                 while(running){
                     error="Enregistrement interrompu";
                     int count=recorder.read(in,0,in.length);
@@ -141,12 +167,30 @@ public final class VoiceEngine {
                     for(int i=0;i<count;i++){
                         float sample=in[i]/32768f;
                         energy+=sample*sample;
-                        if(player!=null)out[i]=transform(in[i]);
                     }
                     float measured=(float)Math.sqrt(energy/count);
                     level+=(measured-level)*(measured>level?.52f:.18f);
-                    silentSamples=energy<1e-7f?silentSamples+count:0L;
-                    if(silentSamples>=SAMPLE_RATE*4L && silentSamples-count<SAMPLE_RATE*4L)
+                    if(effect!=null){
+                        effect.process(in,out,count,preset,depth,effectMix);
+                        float total=0f;
+                        for(int i=0;i<count;i++){
+                            float v=out[i]/32768f;
+                            total+=v*v;
+                        }
+                        float rms=(float)Math.sqrt(total/count);
+                        outputLevel+=(rms-outputLevel)*(rms>outputLevel?.64f:.23f);
+                        if(sample!=null){
+                            int from=Math.min(skip,count);
+                            skip-=from;
+                            int n=Math.min(count-from,sample.length-filled);
+                            System.arraycopy(out,from,sample,filled,n);
+                            filled+=n;
+                            if(active==this)captured=filled;
+                            if(filled==sample.length){error=null;break;}
+                        }
+                    }
+                    silentSamples=measured<.00030f?silentSamples+count:0L;
+                    if(sample==null && silentSamples>=SAMPLE_RATE*3L && silentSamples-count<SAMPLE_RATE*3L)
                         state("Aucun son du micro. Vérifie si une autre application l'utilise.");
                     if(player!=null){
                         error="Lecture audio interrompue";
@@ -163,61 +207,9 @@ public final class VoiceEngine {
             } finally {
                 boolean interrupted=running;
                 running=false;
-                close(recorder,player);
-                if(interrupted&&active==this)state(error);
+                close(recorder,player,aec);
+                if(interrupted&&active==this&&error!=null)state(error);
             }
-        }
-        private float read(float delay) {
-            // Only convert the bounded circular index to float. A long LIVE
-            // otherwise loses fractional sample precision after a few minutes.
-            float index = (wrote&(RING-1))-delay;
-            int lo=(int)Math.floor(index);
-            float sub=index-lo;
-            float a=history[lo&(RING-1)];
-            float b=history[(lo+1)&(RING-1)];
-            return a+(b-a)*sub;
-        }
-        private short transform(short sample) {
-            float inputSample=sample/32768f;
-            // Filtrage passe-haut et réduction du souffle, sans latence supplémentaire.
-            highPassed=inputSample-previousInput+.995f*highPassed;
-            previousInput=inputSample;
-            float filtered=highPassed;
-            noiseEnvelope+=((Math.abs(filtered)>noiseEnvelope)?.10f:.003f)*(Math.abs(filtered)-noiseEnvelope);
-            if(noiseEnvelope<.002f)filtered*=.30f;
-            history[(int)(wrote&(RING-1))]=filtered;
-            int mode=preset;
-            float pitch=1f+(PITCH[Math.min(mode,PITCH.length-1)]-1f)*(.45f+depth*.9f);
-            float v;
-            if(mode==4 || wrote<SAMPLE_RATE*8/100){v=filtered;}
-            else {
-                float sweep=SAMPLE_RATE*.066f;
-                phase+=(1f-pitch)/sweep;
-                if(phase>=1f)phase-=1f;
-                if(phase<0f)phase+=1f;
-                float other=phase+.5f;
-                if(other>=1f)other-=1f;
-                float w=.5f-.5f*(float)Math.cos(2f*Math.PI*phase);
-                float a=read(SAMPLE_RATE*.012f+sweep*phase);
-                float b=read(SAMPLE_RATE*.012f+sweep*other);
-                float fade=Math.min(1f,(wrote-SAMPLE_RATE*8/100)/(SAMPLE_RATE*.012f));
-                v=filtered+fade*(w*a+(1f-w)*b-filtered);
-            }
-            if(mode!=4) {
-                int delay=mode==7?3308:(mode==2?1544:2425);
-                float old=echoHistory[(echoAt-delay)&(echoHistory.length-1)];
-                echoHistory[echoAt]=v;
-                echoAt=(echoAt+1)&(echoHistory.length-1);
-                float mix=mode==2?0.09f:(mode==7?.30f:.17f);
-                v=v*(1f-Math.min(.25f,mix*.35f))+old*mix;
-                if(mode==1 || mode==6) v+=.10f*v*(float)Math.sin(2*Math.PI*120*wrote/SAMPLE_RATE);
-                if(mode==2) v+=.07f*v*(float)Math.sin(2*Math.PI*48*wrote/SAMPLE_RATE);
-            }
-            wrote++;
-            v=filtered*(1f-effectMix)+v*effectMix;
-            float clipped = v*1.3f;
-            clipped=clipped/(1f+Math.abs(clipped)*.4f);
-            return (short)(Math.max(-1,Math.min(1,clipped))*32767f);
         }
     }
 
@@ -234,7 +226,8 @@ public final class VoiceEngine {
         }
         if(announce)state("Microphone arrêté");
     }
-    private static void close(AudioRecord recorder,AudioTrack player){
+    private static void close(AudioRecord recorder,AudioTrack player,AcousticEchoCanceler aec){
+        if(aec!=null)try{aec.release();}catch(RuntimeException ignored){}
         if(recorder!=null)try{recorder.release();}catch(RuntimeException ignored){}
         if(player!=null)try{player.release();}catch(RuntimeException ignored){}
     }

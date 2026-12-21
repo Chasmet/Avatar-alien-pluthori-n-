@@ -35,7 +35,7 @@
                 <SeekBar android:id="@+id/lipDelay" android:layout_width="match_parent" android:layout_height="48dp" android:contentDescription="Retard des lèvres" android:max="20"/>
                 <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Si le son arrive après les lèvres, augmente le retard par pas de 10 ms. Garde 0 ms pour une réponse immédiate."/>
                 <Button android:id="@+id/quickCalibration" style="@style/StudioPrimary" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Calibrer les lèvres"/>
-                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="Pour préciser les voyelles, active le micro sur la scène. Le son reste sur cet appareil."/>
+                <TextView style="@style/StudioHint" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="7dp" android:text="À 0 ms, le retard du vocodeur est compensé automatiquement. Pour un casque Bluetooth, ajuste le retard si nécessaire."/>
             </LinearLayout>
             <LinearLayout style="@style/StudioGroup">
                 <TextView style="@style/StudioSection" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Suivi du visage"/>

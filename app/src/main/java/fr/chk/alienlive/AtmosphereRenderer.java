@@ -105,13 +105,145 @@ public final class AtmosphereRenderer {
     private static int effectiveMode(int chosen,int scene,long ms) {
         return chosen==0?weatherForCycle(scene,ms/CHANGE_MS):Math.min(5,Math.max(1,chosen));
     }
+    /**
+     * Coordinates match tools/pluthor_worlds.py. Apply exactly the bitmap crop
+     * so currents, highlights and lights stay anchored to the landscape.
+     */
+    public void renderWorld(Canvas c,RectF bounds,int scene,int intensity,boolean saver) {
+        float t=(SystemClock.uptimeMillis()-started)*.001f;
+        float power=Math.min(1f,Math.max(0,intensity)*.01f);
+        if(power==0f)return;
+        c.save();
+        c.translate(bounds.left,bounds.top);
+        c.scale(bounds.width()/900f,bounds.height()/1600f);
+        air.setShader(null);
+        air.setStyle(Paint.Style.FILL);
+        if(scene==AlienData.IRIS)iris(c,t,power,saver);
+        else if(scene==AlienData.VANTA)vanta(c,t,power,saver);
+        else if(scene==AlienData.NACRE)nacre(c,t,power,saver);
+        air.setStyle(Paint.Style.FILL);
+        air.setStrokeWidth(1f);
+        c.restore();
+    }
+
+    private void iris(Canvas c,float t,float power,boolean saver) {
+        // A small formation passes the upper atmosphere on a single trajectory.
+        float u=fract(t*.024f+.68f)*1210f-120f;
+        for(int i=0;i<3;i++){
+            float xx=u-i*41, yy=561-u*.29f+(i==1?28:i==2?-8:0);
+            for(int j=0;j<5;j++){
+                air.setStrokeWidth(1.7f-j*.24f);
+                air.setColor(Color.argb((int)(power*(113-20*j)),134,211,255));
+                c.drawLine(xx-j*13,yy+j*3.77f,xx-(j+1)*13,yy+(j+1)*3.77f,air);
+            }
+            air.setColor(Color.argb((int)(power*98),112,208,255));
+            c.drawCircle(xx,yy,5f,air);
+            air.setColor(Color.argb((int)(power*248),224,253,255));
+            c.drawCircle(xx,yy,2f,air);
+        }
+        // Short reflections move toward the viewer as they fade into the waves.
+        for(int i=0;i<(saver?22:64);i++){
+            float d=fract(y[i]+t*speed[i]*.024f);
+            float xx=i%3==0?x[i]*900:740+(x[i]-.5f)*(100+d*203);
+            float yy=1041+d*560;
+            float pulse=.5f+.5f*(float)Math.sin(t*speed[i]*1.8f+phase[i]);
+            float span=2+18*d*pulse;
+            air.setColor(Color.argb((int)(power*178*pulse*4*d*(1-d)),134,234,255));
+            air.setStrokeWidth(.9f+d*1.6f);
+            c.drawLine(xx-span,yy,xx+span,yy,air);
+        }
+    }
+
+    private void vanta(Canvas c,float t,float power,boolean saver) {
+        // Counter-rotating lights pass behind both obelisks.
+        air.setStyle(Paint.Style.STROKE);
+        for(int k=0;k<2;k++){
+            float radius=k==0?397:426;
+            reusableOval.set(450-radius,773-radius,450+radius,773+radius);
+            int count=saver?3:5;
+            for(int i=0;i<count;i++){
+                float d=fract(i/(float)count+t*(k==0?.072f:-.049f));
+                float angle=205+100*d;
+                float gain=power*Math.min(1f,Math.min(d,1-d)*7f);
+                air.setColor(Color.argb((int)(gain*59),255,136,37));
+                air.setStrokeWidth(13f);
+                c.drawArc(reusableOval,angle,9,false,air);
+                air.setColor(Color.argb((int)(gain*225),255,208,109));
+                air.setStrokeWidth(3.2f);
+                c.drawArc(reusableOval,angle+1,7,false,air);
+            }
+        }
+        air.setStyle(Paint.Style.FILL);
+        for(int i=0;i<(saver?25:73);i++){
+            float h=fract(y[i]+t*.046f*speed[i]);
+            float xx=x[i]*900+(float)Math.sin(t*.68f+phase[i])*19;
+            float yy=1525-h*1140;
+            float fade=(float)Math.sin(Math.PI*h);
+            air.setColor(Color.argb((int)(power*51*fade),255,74,14));
+            c.drawCircle(xx,yy,3f*size[i],air);
+            air.setColor(Color.argb((int)(power*236*fade),255,175,69));
+            c.drawCircle(xx,yy,size[i],air);
+        }
+    }
+
+    private void nacre(Canvas c,float t,float power,boolean saver) {
+        // Light shafts refract independently at the surface.
+        for(int i=0;i<(saver?3:6);i++){
+            float drift=90*(float)Math.sin(t*.34f+phase[i]);
+            float slope=(x[i]-.53f)*.92f, top=687+slope*492;
+            path.rewind();
+            path.moveTo(top,0);
+            path.lineTo(top+15,0);
+            path.lineTo(top+1300*slope+drift+60,1300);
+            path.lineTo(top+1300*slope+drift,1300);
+            path.close();
+            air.setColor(Color.argb((int)(power*14),139,255,247));
+            c.drawPath(path,air);
+        }
+        // Translucent air pockets rise at different speeds in the current.
+        for(int i=0;i<(saver?16:47);i++){
+            float xx=x[i]*900+19*(float)Math.sin(t*.57f+phase[i]);
+            float yy=1600*fract(y[i]-t*.037f*speed[i]);
+            float r=size[i]*2.4f;
+            air.setColor(Color.argb((int)(power*85),145,247,252));
+            air.setStyle(Paint.Style.STROKE);
+            air.setStrokeWidth(1f);
+            c.drawCircle(xx,yy,r,air);
+            air.setStyle(Paint.Style.FILL);
+            air.setColor(Color.argb((int)(power*194),215,254,255));
+            c.drawCircle(xx+r*.31f,yy-r*.53f,r*.31f,air);
+        }
+        // Small drifting bells pulse beside the larger colony.
+        for(int i=0;i<(saver?2:4);i++){
+            float pulse=(float)Math.sin(t*2.15f+phase[i]);
+            float xx=(i%2==0?140:733)+56*(float)Math.sin(t*.19f+i);
+            float yy=1800*fract(i*.26f+.34f-t*.017f)-100+pulse*3;
+            float r=13+size[i]*5+pulse*2;
+            reusableOval.set(xx-r,yy-r*.95f,xx+r,yy+r*.67f);
+            air.setColor(Color.argb((int)(power*109),163,128,255));
+            c.drawArc(reusableOval,180,180,false,air);
+            air.setStyle(Paint.Style.STROKE);
+            air.setColor(Color.argb((int)(power*195),221,193,255));
+            c.drawArc(reusableOval,180,180,false,air);
+            for(int k=-2;k<=2;k++){
+                float start=xx+k*r*.34f;
+                float bend=8*(float)Math.sin(t*1.7f+k*1.3f);
+                path.rewind();
+                path.moveTo(start,yy-r*.14f);
+                path.cubicTo(start+bend,yy+12,start-bend,yy+26,start+3,yy+44-Math.abs(k)*6);
+                c.drawPath(path,air);
+            }
+            air.setStyle(Paint.Style.FILL);
+        }
+    }
+
+    private static final int[][] CYCLES={
+        {1,2,4,5,1,3}, {1,2,5,4,2,1}, {2,3,1,4,5,2}, {2,3,1,4,5,2},
+        {2,1,2,5,1,2}, {1,2,1,4,1,2}, {1,2,1,5,1,2}, {2,4,1,5,2,4},
+        {1,2,1,3,2,1}, {1,2,4,2,1,2}, {1,2}
+    };
     private static int weatherForCycle(int scene,long cycle) {
-        // Space has atmospheric *effects*, not terrestrial rain outside a spaceship.
-        int[][] cycles={
-            {1,2,4,5,1,3}, {1,2,5,4,2,1}, {2,3,1,4,5,2}, {2,3,1,4,5,2},
-            {2,1,2,5,1,2}, {1,2,1,4,1,2}, {1,2,1,5,1,2}, {2,4,1,5,2,4}
-        };
-        int[] preset=cycles[(scene%cycles.length+cycles.length)%cycles.length];
+        int[] preset=CYCLES[(scene%CYCLES.length+CYCLES.length)%CYCLES.length];
         return preset[(int)((cycle%preset.length+preset.length)%preset.length)];
     }
     private void weatherLayer(Canvas c,float w,float h,int scene,int mode,float t,float amount,boolean saver) {
@@ -125,6 +257,15 @@ public final class AtmosphereRenderer {
         float day=(float)Math.sin(t*.015f + scene*.8f);
         int shade=(int)(Math.max(0,-day)*36f*amount);
         p.setColor(Color.argb(shade,8,10,40));c.drawRect(0,0,w,h,p);
+        if(AlienData.hasWorldLayer(scene)){
+            // Preserve the textures and colors of the new worlds. Explicit
+            // weather overrides still add rain, dust or lightning on demand.
+            if(mode==2)drawParticles(c,w,h,t,scene,mode,amount,saver,false);
+            if(mode==3||mode==5)drawRain(c,w,h,t,amount,saver,mode==5);
+            if(weatherHeavy)drawWind(c,w,h,t,amount,saver);
+            if(mode==5)drawLightning(c,w,h,t,scene,amount);
+            return;
+        }
         drawClouds(c,w,h,t,scene,mode,amount,saver);
         drawGroundMist(c,w,h,t,scene,mode,amount,saver);
         drawParticles(c,w,h,t,scene,mode,amount,saver,false);
@@ -187,7 +328,7 @@ public final class AtmosphereRenderer {
         int count = scene==0?(saver?2:4):scene==1?(saver?3:6):(saver?6:12);
         boolean heavy=(mode>=2);
         float movement=(mode==4?0.032f:mode==5?0.026f:.012f);
-        int key=mode*10+scene;
+        int key=mode*32+scene;
         if(cachedCloudTint==null||tintKey!=key){
             cachedCloudTint=new PorterDuffColorFilter(
                 Color.rgb(mode==4?145:scene==2?196:157, mode==4?113:scene==2?162:167, mode==4?96:scene==2?123:202),

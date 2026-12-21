@@ -104,7 +104,13 @@ public final class FaceCalibration {
     }
     public float mouth(float detected){
         float openRange=Math.max(.10f,openMouthReference-neutralMouth);
-        return amplitude(Math.max(0f,detected-neutralMouth)/openRange);
+        float level=Math.max(0f,detected-neutralMouth)/openRange;
+        // Réserver la fin de course pour les voyelles fortes. Une sensibilité
+        // élevée accentue les petites ouvertures sans saturer avant la référence.
+        float gain=.35f+mouthSensitivity/80f;
+        if(gain<=1f)return amplitude(level);
+        float x=clamp(level);
+        return (x+(gain-1f)*x*(1f-x))*mouthMax/100f;
     }
     // Une mesure caméra de bouche au repos ne doit jamais écraser une voyelle du micro.
     public float audioMouth(float detected){return amplitude(detected);}

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Regression checks: pitch orientation, independent eyelids, camera diagnostics and scene assets."""
 from pathlib import Path
-from PIL import Image
+from PIL import Image, ImageStat
+import re
 root=Path(__file__).resolve().parents[1]
 main=(root/'app/src/main/java/fr/chk/alienlive/MainActivity.java').read_text()
 view=(root/'app/src/main/java/fr/chk/alienlive/Alien3DView.java').read_text()
@@ -29,17 +30,37 @@ assert 'faceDiagnostics.setText(' in main
 for token in ('reverseVertical','faceDiagnosticsToggle'):
     assert token in settings
 assert '@+id/faceDiagnostics' in ui
-for token in ('"Décor personnalisé"', 'CUSTOM_SCENE=3',
-              'scene_crystal_cavern', 'scene_bioluminescent_forest',
-              'scene_orbital_city', 'scene_two_moons'):
-    assert token in data,'Scenes invalid '+token
-assert 'drawNewSceneEffects' in atm
-for name in ('scene_crystal_cavern','scene_bioluminescent_forest',
-             'scene_orbital_city','scene_two_moons'):
+assert 'CUSTOM_SCENE=3' in data
+assert 'drawNewSceneEffects' in atm and 'renderWorld(' in atm
+stage=(root/'app/src/main/java/fr/chk/alienlive/AlienStageView.java').read_text()
+assert 'atmosphere.renderWorld(c,area,selectedScene,intensity,saveBattery)' in stage
+# The saved ID is an array index. The personal image must keep its bridge fallback.
+labels=re.findall(r'"([^"]+)"',data.split('SCENES = {')[1].split('};')[0])
+assets=re.findall(r'R\.drawable\.(\w+)',data.split('BACKGROUNDS = {')[1].split('};')[0])
+worlds=['scene_iris_sea','scene_vanta_gate','scene_nacre_abyss']
+assert len(labels)==len(assets) and labels[3]=='Décor personnalisé'
+assert assets[:11]==['scene_bridge','scene_space','scene_annunaki','scene_bridge',
+                     'scene_crystal_cavern','scene_bioluminescent_forest',
+                     'scene_orbital_city','scene_two_moons']+worlds
+for name in assets[4:]:
     f=root/'app/src/main/res/drawable-nodpi'/f'{name}.jpg'
     assert f.is_file() and f.stat().st_size>50_000,(name,'not generated')
     with Image.open(f) as image:
-        assert image.size==(720,1280) and image.mode=='RGB',(name,image.size)
+        expected=(900,1600) if name in worlds else (720,1280)
+        assert image.size==expected and image.mode=='RGB',(name,image.size)
+        image.load()  # Decode all rows, not just the JPEG header.
+        if name in worlds:
+            # Framing leaves the sides and upper third visible behind the avatar.
+            stats=ImageStat.Stat(image)
+            assert max(stats.stddev)>35,(name,'insufficient contrast')
+            r,g,b=stats.mean
+            if name=='scene_vanta_gate':
+                assert r>g+18 and r>b+18,stats.mean
+            else:
+                assert b>r+18,stats.mean
+            for x in (0,720):
+                patch=image.crop((x,240,x+180,970)).convert('L')
+                assert ImageStat.Stat(patch).stddev[0]>13,(name,'flat side',x)
     print('OK DECOR',name,f.stat().st_size,'bytes')
 # Camera-positive pitch is compensated by a negative X-axis GLB rotation.
 # For a vertex in front of the neck pivot (z>0), lifting the head must lift y.
@@ -52,4 +73,4 @@ assert positive_tilt_y>0 and negative_tilt_y<0
 assert 'Matrix.rotateM(root,0,-vertical*20f' in view
 assert 'moving?-vertical*.20f' in view
 print('OK pitch rotation: head up -> model up; head down -> model down')
-print('OK eyes, mouth and corrected pitch; 4 new scenery backgrounds.')
+print('OK eyes, mouth and corrected pitch; 7 generated scenery backgrounds, including 3 immersive worlds.')

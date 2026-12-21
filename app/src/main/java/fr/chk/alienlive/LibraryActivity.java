@@ -88,7 +88,7 @@ public final class LibraryActivity extends Activity {
         grid.setAdapter(new BaseAdapter(){
             @Override public int getCount(){return models.size()+names.length;}
             @Override public Object getItem(int pos){
-                return pos<models.size()?models.get(pos):names[pos-models.size()];
+                return pos<models.size()?models.get(pos):names[presetIndex(pos)];
             }
             @Override public long getItemId(int pos){return pos;}
             @Override public View getView(int pos,View view,ViewGroup parent){
@@ -100,7 +100,7 @@ public final class LibraryActivity extends Activity {
         grid.setOnItemClickListener((p,v,pos,id)->{
             if(job!=null)return;
             if(pos<models.size()){useModel(models.get(pos),false);return;}
-            int preset=pos-models.size();
+            int preset=presetIndex(pos);
             if(preset==custom&&!imageFile.isFile()){pickImage();return;}
             selectImage(this,scene,preset);
             finish();
@@ -111,9 +111,14 @@ public final class LibraryActivity extends Activity {
             return true;
         });
         refreshGallery();
-        if(state==null&&models.isEmpty())grid.setSelection(selected);
+        if(state==null&&!scene&&models.isEmpty())grid.setSelection(selected);
         job=(ImportJob)getLastNonConfigurationInstance();
         if(job!=null)attachImport();
+    }
+
+    /** Nouvelles scènes en tête, sans renuméroter le décor mémorisé ou personnel. */
+    private int presetIndex(int position){
+        return scene ? (position+AlienData.IRIS)%names.length : position-models.size();
     }
 
     private void refreshGallery(){
@@ -225,7 +230,7 @@ public final class LibraryActivity extends Activity {
             addView(name,new LinearLayout.LayoutParams(-1,-2));
         }
         void bind(int pos){
-            int preset=pos-models.size();
+            int preset=presetIndex(pos);
             GlbCollection.Model model=preset<0?models.get(pos):null;
             boolean glb=model!=null;
             boolean empty=preset==custom&&!imageFile.isFile();
@@ -237,10 +242,11 @@ public final class LibraryActivity extends Activity {
             setBackground(bg);
             name.setText(glb?model.name:empty?(scene?"Ajouter un décor":"Ajouter un portrait"):names[preset]);
             name.setTextColor(current?accent:text);
-            String type=glb?"GLB":scene?"":is3D(preset)?"3D":"2D";
+            boolean world=scene&&AlienData.hasWorldLayer(preset);
+            String type=glb?"GLB":world?"Immersif":scene?"":is3D(preset)?"3D":"2D";
             chip.setText(current?(scene?"Actif":"Actif · "+type):type);
-            chip.setVisibility(empty||(!current&&scene)?GONE:VISIBLE);
-            chip.setTextColor(current?color(R.color.studio_bg):glb?accent:text);
+            chip.setVisibility(empty||(!current&&scene&&!world)?GONE:VISIBLE);
+            chip.setTextColor(current?color(R.color.studio_bg):(glb||world)?accent:text);
             chip.setBackground(shape(current?accent:0xDE090D17,9));
             key=glb?model.id:"preset-"+preset;
             Bitmap image=thumbs.get(key);

@@ -2,23 +2,24 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@color/studio_bg" android:fillViewport="true">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:padding="16dp">
-        <TextView style="@style/StudioTitle" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:text="Studio voix"/>
-        <TextView style="@style/StudioHint" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:paddingTop="4dp"
-            android:text="Tes réglages sont mémorisés pour le direct."/>
+        android:orientation="vertical" android:padding="14dp">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/studio_card"
-            android:layout_marginTop="16dp" android:padding="14dp">
+            android:orientation="horizontal" android:gravity="center_vertical" android:layout_marginBottom="10dp">
+            <TextView style="@style/StudioTitle" android:layout_width="0dp" android:layout_weight="1"
+                android:layout_height="wrap_content" android:text="Studio voix"/>
+            <Button android:id="@+id/saveVoice" style="@style/StudioButton"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:minWidth="90dp" android:text="Retour"/>
+        </LinearLayout>
+        <LinearLayout style="@style/StudioGroup" android:padding="12dp">
             <TextView style="@style/StudioSection" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:text="Timbre" android:labelFor="@+id/voicePresets"/>
+                android:layout_height="wrap_content" android:text="Timbre du direct" android:labelFor="@+id/voicePresets"/>
             <Spinner android:id="@+id/voicePresets" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:minHeight="54dp"
+                android:layout_height="wrap_content" android:minHeight="48dp" android:saveEnabled="false"
                 android:spinnerMode="dialog" android:backgroundTint="@color/studio_accent"/>
             <TextView android:id="@+id/voiceDescription" style="@style/StudioHint"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:paddingTop="4dp" android:paddingBottom="10dp"/>
+                android:paddingBottom="10dp"/>
             <TextView android:id="@+id/voiceDepthLabel" style="@style/StudioText"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:labelFor="@+id/voiceDepth"/>
@@ -29,41 +30,72 @@
                 android:labelFor="@+id/voiceMix"/>
             <SeekBar android:id="@+id/voiceMix" android:layout_width="match_parent"
                 android:layout_height="48dp" android:max="100" android:saveEnabled="false"/>
-            <Button android:id="@+id/voiceReset" style="@style/StudioButton"
-                android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:minHeight="48dp" android:text="Réinitialiser les effets"/>
-        </LinearLayout>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:background="@drawable/studio_card"
-            android:layout_marginTop="12dp" android:padding="14dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:orientation="horizontal" android:gravity="center_vertical">
-                <TextView style="@style/StudioSection" android:layout_width="0dp" android:layout_weight="1"
-                    android:layout_height="wrap_content" android:text="Préécoute"/>
-                <TextView android:id="@+id/voiceDb" style="@style/StudioHint"
+            <LinearLayout android:orientation="horizontal" android:gravity="center_vertical"
+                android:layout_width="match_parent" android:layout_height="wrap_content">
+                <TextView style="@style/StudioHint" android:layout_width="0dp" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:paddingEnd="8dp" android:text="Réglages enregistrés automatiquement"/>
+                <Button android:id="@+id/voiceReset" style="@style/StudioButton"
                     android:layout_width="wrap_content" android:layout_height="wrap_content"
-                    android:text="Micro coupé" android:fontFamily="monospace"/>
+                    android:text="Réinitialiser"/>
             </LinearLayout>
-            <ProgressBar android:id="@+id/voiceLevel" style="?android:attr/progressBarStyleHorizontal"
-                android:layout_width="match_parent" android:layout_height="22dp"
-                android:max="60" android:saveEnabled="false" android:contentDescription="Niveau du microphone"/>
+        </LinearLayout>
+        <LinearLayout style="@style/StudioGroup" android:padding="12dp">
+            <TextView style="@style/StudioSection" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:text="Essai sans écho"/>
             <TextView android:id="@+id/voiceState" style="@style/StudioHint"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:text="Utilise un casque pour éviter les retours du micro."
-                android:accessibilityLiveRegion="polite" android:paddingBottom="12dp"/>
-            <Button android:id="@+id/voiceToggle" style="@style/StudioPrimary"
+                android:layout_marginTop="6dp" android:layout_marginBottom="8dp"
+                android:text="Parle 6 secondes. Le micro se coupe avant la lecture de ta voix transformée."
+                android:accessibilityLiveRegion="polite"/>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView style="@style/StudioText" android:layout_width="66dp"
+                    android:layout_height="wrap_content" android:text="Micro"/>
+                <ProgressBar android:id="@+id/voiceLevel" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="22dp"
+                    android:max="60" android:saveEnabled="false" android:contentDescription="Niveau du microphone"/>
+                <TextView android:id="@+id/voiceDb" style="@style/StudioHint" android:gravity="end"
+                    android:layout_width="wrap_content" android:minWidth="82dp" android:layout_height="wrap_content"
+                    android:text="Coupé" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <TextView style="@style/StudioText" android:layout_width="66dp" android:textColor="@color/studio_accent"
+                    android:layout_height="wrap_content" android:text="Effet"/>
+                <ProgressBar android:id="@+id/voiceOutputLevel" style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="0dp" android:layout_weight="1" android:layout_height="22dp"
+                    android:max="60" android:saveEnabled="false" android:contentDescription="Niveau de la voix transformée"/>
+                <TextView android:id="@+id/voiceOutputDb" style="@style/StudioHint" android:gravity="end"
+                    android:layout_width="wrap_content" android:minWidth="82dp" android:layout_height="wrap_content"
+                    android:text="—" android:fontFamily="monospace"/>
+            </LinearLayout>
+            <ProgressBar android:id="@+id/voiceProgress" style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent" android:layout_height="18dp" android:visibility="gone"
+                android:saveEnabled="false" android:contentDescription="Durée de l’essai"/>
+            <Button android:id="@+id/voiceRecord" style="@style/StudioPrimary"
                 android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:minHeight="50dp" android:text="Écouter au micro"/>
-            <Switch android:id="@+id/voiceCompare" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:minHeight="48dp" android:visibility="gone"
-                android:textColor="@color/studio_text" android:textSize="14sp"
-                android:switchPadding="12dp" android:saveEnabled="false" android:text="Écouter sans effet"/>
+                android:layout_marginTop="8dp" android:text="Tester ma voix · 6 s"/>
+            <LinearLayout android:id="@+id/voiceSamplePanel" android:visibility="gone"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:layout_marginTop="10dp">
+                <TextView android:id="@+id/voiceSampleInfo" style="@style/StudioHint"
+                    android:layout_width="match_parent" android:layout_height="wrap_content"/>
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:orientation="horizontal" android:layout_marginTop="6dp">
+                    <Button android:id="@+id/voicePlay" style="@style/StudioButton"
+                        android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp" android:text="Réécouter"/>
+                    <Button android:id="@+id/voiceExport" style="@style/StudioButton"
+                        android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+                        android:layout_marginStart="4dp" android:text="Exporter WAV"/>
+                </LinearLayout>
+            </LinearLayout>
+            <Button android:id="@+id/voiceToggle" style="@style/StudioButton"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="8dp" android:text="Écouter en direct au casque"/>
         </LinearLayout>
         <TextView style="@style/StudioHint" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:paddingTop="12dp" android:paddingBottom="12dp"
-            android:text="Le son est traité sur ce téléphone. Les autres applications gardent leur propre entrée micro."/>
-        <Button android:id="@+id/saveVoice" style="@style/StudioButton"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:minHeight="50dp" android:text="Revenir à la scène"/>
+            android:layout_height="wrap_content" android:paddingBottom="10dp"
+            android:text="Seul le dernier essai transformé reste en mémoire jusqu’au retour à la scène. Les autres applications gardent leur propre micro. Pour filmer la scène, active le son interne et coupe le micro de l’enregistreur d’écran."/>
     </LinearLayout>
 </ScrollView>

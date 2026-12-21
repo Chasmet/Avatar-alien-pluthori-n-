@@ -2,9 +2,8 @@ package fr.chk.alienlive;
 
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.graphics.Color;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
-import android.graphics.RadialGradient;
 import android.graphics.Path;
 import android.graphics.Shader;
 
@@ -19,20 +18,29 @@ public final class PortraitAnimator {
     private final float[] vertices=new float[(COLS+1)*(ROWS+1)*2];
     private final Paint image=new Paint(Paint.ANTI_ALIAS_FLAG|Paint.FILTER_BITMAP_FLAG);
     private final Paint cavity=new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint enamel=new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path opening=new Path();
     // Coordonnées relevées sur les cinq textures embarquées. Les visages de
     // trois quarts sont nettement décalés vers le bord droit des portraits.
     private static final float[] MOUTH_X={.497f,.672f,.753f,.665f,.489f,.50f};
-    private static final float[] MOUTH_Y={.581f,.551f,.586f,.684f,.495f,.60f};
+    private static final float[] MOUTH_Y={.581f,.549f,.585f,.685f,.494f,.60f};
     private static final float[] RADIUS={.072f,.104f,.109f,.093f,.079f,.078f};
+    // Inclinaison et courbure du pli au repos en fractions de demi-largeur.
+    // Les commissures du Sage et du Gardien sont plus basses que le centre.
+    private static final float[] CURVE={.00f,.19f,.17f,.065f,.025f,0f};
+    private static final float[] SLOPE={.024f,-.044f,-.021f,.005f,.068f,0f};
     private static final float[] EYE_L={.392f,.552f,.621f,.538f,.389f,.365f};
     private static final float[] EYE_R={.626f,.787f,.874f,.797f,.621f,.635f};
     private static final float[] EYES_Y={.450f,.345f,.385f,.465f,.385f,.46f};
 
     public PortraitAnimator(){
-        cavity.setShader(new RadialGradient(0f,0f,1.08f,
-            new int[]{0xff0d060c,0xef200e18,0x001d0a11},
-            new float[]{0f,.68f,1f},Shader.TileMode.CLAMP));
+        // Même éclairage que le relief GLB, dans le repère local de la bouche.
+        cavity.setShader(new LinearGradient(0f,0f,0f,1f,
+            new int[]{0xff230f19,0xff0f070c,0xff15070d,0xff3d1521},
+            new float[]{0f,.32f,.63f,1f},Shader.TileMode.CLAMP));
+        enamel.setShader(new LinearGradient(-.77f,0f,.77f,0f,
+            new int[]{0x00504646,0xffa89a90,0x00504646},
+            null,Shader.TileMode.CLAMP));
     }
     private static float clamp(float x){return Math.max(0f,Math.min(1f,x));}
     private static float gauss(float x,float sigma){float z=x/sigma;return (float)Math.exp(-z*z*1.55f);}
@@ -42,8 +50,7 @@ public final class PortraitAnimator {
         cheekAtLeftMask=new float[COLS+1],
         leftEyeMask=new float[COLS+1],
         rightEyeMask=new float[COLS+1];
-    private final float[] aroundMask=new float[ROWS+1],
-        chinMask=new float[ROWS+1],
+    private final float[] jawMask=new float[ROWS+1],
         cheekBandMask=new float[ROWS+1],
         lipBandYMask=new float[ROWS+1],
         eyeBandMask=new float[ROWS+1],
@@ -60,8 +67,12 @@ public final class PortraitAnimator {
         }
         for(int j=0;j<=ROWS;j++){
             float v=j/(float)ROWS;
-            aroundMask[j]=gauss(v-my,.18f);
-            chinMask[j]=gauss(v-(my+.17f),.13f);
+            // Le pli s'ouvre en une bande de deux rangs. Les deux lèvres
+            // gardent leur épaisseur, le menton suit avec une course réduite.
+            float lower=clamp(.5f+(v-my)*ROWS*.65f);
+            lower=lower*lower*(3f-2f*lower);
+            jawMask[j]=(.57f*lower-.08f)*gauss(v-my,.145f)
+                      +.16f*gauss(v-(my+.125f),.122f);
             cheekBandMask[j]=gauss(v-(my+eyeY)*.5f,.064f);
             lipBandYMask[j]=gauss(v-my,.042f);
             eyeBandMask[j]=gauss(v-eyeY,.048f);
@@ -84,6 +95,10 @@ public final class PortraitAnimator {
         float m=clamp(mouth),left=clamp(leftBlink),right=clamp(rightBlink);
         float headYaw=Math.max(-1f,Math.min(1f,yaw));
         float headPitch=Math.max(-1f,Math.min(1f,pitch));
+        // L'écart suit la largeur physique des lèvres, indépendamment du
+        // cadrage (visage seul, buste) ou de la hauteur du fichier importé.
+        float radius=RADIUS[slot],travel=radius*w*m;
+        float jaw=travel/h;
         int p=0;
         for(int j=0;j<=ROWS;j++){
             float v=j/(float)ROWS;
@@ -91,13 +106,7 @@ public final class PortraitAnimator {
                 float u=i/(float)COLS;
                 float x=u,y=v;
                 float horizontal=horizontalMask[i];
-                // La levre superieure monte, la machoire descend.
-                float below=clamp((v-my+.012f)/.045f);
-                float above=clamp((my-v+.004f)/.042f);
-                float around=aroundMask[j];
-                y+=m*horizontal*(.046f*below*around-.014f*above*around);
-                // Le menton accompagne le mouvement de machoire.
-                y+=m*horizontal*.015f*chinMask[j];
+                y+=jaw*horizontal*jawMask[j];
                 float cheekBand=cheekBandMask[j];
                 float lift=cheekBand*(cheekR*cheekAtRightMask[i]+cheekL*cheekAtLeftMask[i]);
                 float lipBand=horizontal*lipBandYMask[j];
@@ -126,21 +135,42 @@ public final class PortraitAnimator {
 
         // Ancrer l'ombre sur le maillage déjà déformé, même en rotation,
         // sans créer de Paint, dégradé ou tableau à chaque image.
-        if(m>.055f){
+        if(m>.015f){
             float x=at(mx,my,0), y=at(mx,my,1);
-            float rx=w*RADIUS[slot]*(.78f+.16f*m)*(1f-.42f*pucker+.21f*wide);
-            float ry=h*(.001f+.022f*m);
-            float cornerTilt=(smileRight-smileLeft)*.22f;
-            opening.rewind();
-            opening.moveTo(-1,-cornerTilt);
-            opening.cubicTo(-.52f,-.87f,.52f,-.87f,1,cornerTilt);
-            opening.cubicTo(.48f,1.22f,-.48f,1.22f,-1,-cornerTilt);
-            opening.close();
-            cavity.setAlpha(Math.round(225f*clamp((m-.055f)*2.5f)));
+            // Mesurer l'étirement sur le maillage au lieu de cumuler deux
+            // fois l'arrondi ou de figer les commissures pendant un sourire.
+            float span=radius*(.91f-.17f*pucker+.045f*wide);
+            float rx=.5f*(at(mx+span,my,0)-at(mx-span,my,0));
+            float ry=travel*(.52f+.055f*pucker);
+            float tilt=(.5f*(at(mx+span,my,1)-at(mx-span,my,1))+SLOPE[slot]*rx)/ry;
+            float bend=CURVE[slot]*rx/ry;
+            float leftEdge=bend-tilt, rightEdge=bend+tilt;
+            float fade=clamp((m-.015f)/.175f);
             canvas.save();
-            canvas.translate(x,y);
+            canvas.translate(x,y-.56f*ry);
             canvas.scale(rx,ry);
+            opening.rewind();
+            opening.moveTo(-1,.22f+leftEdge);
+            opening.cubicTo(-.66f,.14f+(bend-2f*tilt)/3f,-.33f,-.08f-tilt/3f,0,.03f);
+            opening.cubicTo(.33f,-.08f+tilt/3f,.66f,.14f+(bend+2f*tilt)/3f,1,.22f+rightEdge);
+            float drop=.72f+.19f*pucker;
+            opening.cubicTo(.66f,drop+(bend+2f*tilt)/3f,.33f,1f+tilt/3f,0,1f);
+            opening.cubicTo(-.33f,1f-tilt/3f,-.66f,drop+(bend-2f*tilt)/3f,-1,.22f+leftEdge);
+            opening.close();
+            cavity.setAlpha(Math.round(199f*fade));
             canvas.drawPath(opening,cavity);
+            float light=clamp((m-.10f)/.36f)*(1f-.94f*clamp(pucker));
+            if(light>0f){
+                opening.rewind();
+                float l=.15f+.49f*bend-.70f*tilt,r=.15f+.49f*bend+.70f*tilt;
+                float a=-.163f*bend-.233f*tilt,b=-.163f*bend+.233f*tilt;
+                opening.moveTo(-.70f,l);
+                opening.cubicTo(-.233f,.02f+a,.233f,.02f+b,.70f,r);
+                opening.cubicTo(.233f,.34f+b,-.233f,.34f+a,-.70f,l);
+                opening.close();
+                enamel.setAlpha(Math.round(175f*light));
+                canvas.drawPath(opening,enamel);
+            }
             canvas.restore();
         }
     }

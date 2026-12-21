@@ -31,7 +31,9 @@ public final class MainActivity extends Activity {
     private boolean animateLips=true;
     private volatile FaceCalibration activeCalibration;
     private boolean full=false;
-    private TextView status,faceDiagnostics;
+    private TextView status,faceDiagnostics,audioStatus;
+    private ProgressBar outputMeter;
+    private long lastSignal;
     private String engineName="Suivi facial";
     private TextView characterName,sceneName,renderMode,lipValue;
     private ProgressBar lipMeter;
@@ -65,6 +67,15 @@ public final class MainActivity extends Activity {
         stage.setMouth(motion.open,motion.round,motion.wide);
         if(!full&&now-lastMeter>=100){
             lastMeter=now;
+            if(voice.isRunning()&&voiceRequested){
+                float rms=voice.getOutputLevel();
+                int db=Math.round(20f*(float)Math.log10(Math.max(.001f,rms)));
+                outputMeter.setProgress(60+db);
+                if(db>-55)lastSignal=now;
+                String msg=now-lastSignal>=2200?"Aucun signal · vérifie le micro":
+                    db<=-55?"Parle pour tester la sortie":"Voix transformée   "+db+" dBFS";
+                if(!msg.contentEquals(audioStatus.getText()))audioStatus.setText(msg);
+            }
             int value=Math.round(motion.open*100f);
             if(lipMeter.getProgress()!=value||!animateLips){
                 lipMeter.setProgress(value);
@@ -116,6 +127,8 @@ public final class MainActivity extends Activity {
         controls=findViewById(R.id.controlPanel);
         header=findViewById(R.id.header);
         status=findViewById(R.id.status);
+        audioStatus=findViewById(R.id.audioStatus);
+        outputMeter=findViewById(R.id.outputMeter);
         faceDiagnostics=findViewById(R.id.faceDiagnostics);
         characterName=findViewById(R.id.characterName);
         sceneName=findViewById(R.id.sceneName);
@@ -125,7 +138,7 @@ public final class MainActivity extends Activity {
         findViewById(R.id.buttonLive).setOnClickListener(v->{
             if(!AlienData.prefs(this).getBoolean("liveHintSeen",false)){
                 new android.app.AlertDialog.Builder(this).setTitle("Plein écran")
-                    .setMessage("Les commandes vont disparaître. Maintiens le doigt sur le personnage ou utilise Retour pour les retrouver. Le partage d’écran se lance dans ton appli de diffusion.")
+                    .setMessage("Maintiens le doigt sur le personnage ou utilise Retour pour retrouver les commandes. Pour enregistrer la voix transformée, active Voix alien et choisis le son interne seul dans ton enregistreur. Son option micro peut capter ta vraie voix.")
                     .setPositiveButton("Ouvrir le live",(d,b)->{
                         AlienData.prefs(this).edit().putBoolean("liveHintSeen",true).apply();
                         setLive(true);
@@ -290,14 +303,25 @@ public final class MainActivity extends Activity {
     private void updateAudioButtons(){
         boolean mic=voice.isRunning(),fx=mic&&voiceRequested;
         voiceButton.setSelected(fx);
-        voiceButton.setText(fx?"Effet activé":"Effet vocal");
+        voiceButton.setText(fx?"Couper la voix":"Voix alien");
+        outputMeter.setVisibility(fx?View.VISIBLE:View.GONE);
+        outputMeter.setProgress(0);
+        lastSignal=SystemClock.uptimeMillis();
+        audioStatus.setText(fx?"Parle pour tester la sortie":
+            mic?"Lèvres seules · sortie audio coupée":"Son coupé · active Voix alien pour parler");
+        configureSync(fx);
         voiceButton.setContentDescription(fx?"Désactiver le retour vocal":"Activer le micro et écouter la voix transformée");
         lipMicButton.setEnabled((animateLips||mic)&&!micPermissionPending);
         lipMicButton.setSelected(mic);
-        lipMicButton.setText(mic?"Micro actif":animateLips?"Micro coupé":"Lèvres désactivées");
+        lipMicButton.setText(mic?"Couper le micro":animateLips?"Lèvres seules":"Lèvres désactivées");
         lipMicButton.setContentDescription(mic?"Couper le micro et le retour vocal":"Activer le micro pour les lèvres");
         voiceButton.setEnabled(!micPermissionPending);
         if(!mic&&lastFaceMouthAt==0)status.setText("En attente du visage");
+    }
+    private void configureSync(boolean effect){
+        int delay=AlienData.prefs(this).getInt("lipDelay",0);
+        if(effect&&delay==0)delay=VoiceEngine.EFFECT_DELAY_MS;
+        motion.configure(AlienData.prefs(this).getInt("lipProfile",LipMotion.NATURAL),delay);
     }
     private void startVoice(){
         if(!voiceRequested&&!lipOnlyRequested){
@@ -359,8 +383,6 @@ public final class MainActivity extends Activity {
         model3D.refreshFaceRig();
         faceDiagnostics.setVisibility(AlienData.prefs(this).getBoolean("faceDiagnostics",false)?View.VISIBLE:View.GONE);
 
-        motion.configure(AlienData.prefs(this).getInt("lipProfile",LipMotion.NATURAL),
-                         AlienData.prefs(this).getInt("lipDelay",0));
         lipValue.setText(animateLips?"0 %":"—");
         lipMeter.setProgress(0);
         lastFrame=0;

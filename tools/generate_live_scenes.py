@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Four original, deterministic, offline animated-scene background illustrations."""
+"""Generate four legacy illustrations and three worlds for the offline scene library."""
 from pathlib import Path
 from PIL import Image,ImageDraw,ImageFilter
 import random,math
@@ -169,3 +169,5 @@ def make(name,colors):
     print(name,target.stat().st_size,W,H)
 if __name__=='__main__':
     for name,colors in SCENES.items():make(name,colors)
+    from pluthor_worlds import generate
+    generate(OUT)

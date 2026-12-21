@@ -92,7 +92,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 -m venv .scene-venv
-          .scene-venv/bin/python -m pip install Pillow==11.3.0
+          .scene-venv/bin/python -m pip install Pillow==11.3.0 numpy==2.2.6
           .scene-venv/bin/python tools/generate_live_scenes.py
           .scene-venv/bin/python tools/verify_face_scenes.py
       - name: Verifier les fichiers sources
@@ -161,8 +161,9 @@ jobs:
           git config user.email 'github-actions[bot]@users.noreply.github.com'
           git add app/src/main/assets/pluthorien_alpha_hd.glb app/src/main/assets/pluthorien_sage_hd.glb app/src/main/assets/pluthorien_guard_hd.glb app/src/main/assets/pluthorien_shadow_hd.glb app/src/main/assets/pluthorien_annunaki_hd.glb
           git add app/src/main/res/drawable-nodpi/scene_crystal_cavern.jpg app/src/main/res/drawable-nodpi/scene_bioluminescent_forest.jpg app/src/main/res/drawable-nodpi/scene_orbital_city.jpg app/src/main/res/drawable-nodpi/scene_two_moons.jpg
+          git add app/src/main/res/drawable-nodpi/scene_iris_sea.jpg app/src/main/res/drawable-nodpi/scene_vanta_gate.jpg app/src/main/res/drawable-nodpi/scene_nacre_abyss.jpg
           if ! git diff --cached --quiet; then
-            git commit -m "assets: preserve five HD GLB rigs and four generated living scenes [skip ci]"
+            git commit -m "assets: preserve five HD GLB rigs and seven generated living scenes [skip ci]"
             git push origin HEAD:main
           fi
       - uses: actions/upload-artifact@v4
