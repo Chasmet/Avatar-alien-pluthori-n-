@@ -13,6 +13,25 @@
     <TextView android:id="@+id/calInstructions" style="@style/StudioHint"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingLeft="8dp" android:paddingRight="8dp" android:paddingBottom="10dp"/>
+    <LinearLayout android:id="@+id/calRigTabs"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="gone">
+      <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:orientation="horizontal">
+        <Button android:id="@+id/calLipTab" style="@style/StudioButton"
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:layout_margin="2dp"
+            android:textSize="13sp" android:text="Mes lèvres"/>
+        <Button android:id="@+id/calRigTab" style="@style/StudioButton"
+            android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1.25" android:layout_margin="2dp"
+            android:textSize="13sp" android:text="Repères du GLB"/>
+      </LinearLayout>
+      <TextView android:id="@+id/calRigStatus" style="@style/StudioHint"
+          android:layout_width="match_parent" android:layout_height="wrap_content"
+          android:accessibilityLiveRegion="polite" android:padding="6dp" android:gravity="center" android:minLines="2"
+          android:text="Recherche des yeux et de la bouche sur le modèle…"/>
+    </LinearLayout>
     <FrameLayout android:id="@+id/calWorkspace" android:layout_width="match_parent"
         android:layout_height="335dp" android:background="@color/studio_surface">
       <FrameLayout android:id="@+id/calGlbFrame"
@@ -46,11 +65,24 @@
             android:textColor="@color/studio_text" android:textSize="12sp"
             android:background="#CC090D17"/>
       </LinearLayout>
+    </FrameLayout>
       <LinearLayout android:id="@+id/calPrecisionTools"
           android:layout_width="match_parent" android:layout_height="wrap_content"
-          android:layout_gravity="bottom"
           android:orientation="vertical" android:padding="5dp"
           android:background="#EF131C2B" android:visibility="gone">
+        <LinearLayout android:id="@+id/calRigActions" android:visibility="gone"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:orientation="horizontal">
+          <Button android:id="@+id/calRigDetect" style="@style/StudioButton"
+              android:layout_width="0dp" android:layout_height="wrap_content"
+              android:layout_weight="1" android:layout_margin="2dp" android:padding="4dp"
+              android:textSize="12sp" android:text="Redétecter"
+              android:contentDescription="Relancer la détection sur le modèle 3D"/>
+          <Button android:id="@+id/calRigPreview" style="@style/StudioButton"
+              android:layout_width="0dp" android:layout_height="wrap_content"
+              android:layout_weight="1.65" android:layout_margin="2dp" android:padding="4dp"
+              android:textSize="12sp" android:text="Tester yeux et bouche"/>
+        </LinearLayout>
         <TextView android:id="@+id/calPointInfo" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:gravity="center"
             android:text="Choisis un repère puis glisse-le sur le GLB"
@@ -59,15 +91,15 @@
             android:orientation="horizontal">
           <Button android:id="@+id/calSelectLeft" style="@style/StudioButton"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
-              android:layout_weight="1" android:layout_height="48dp"
-              android:text="Œil G" android:textSize="12sp"/>
+              android:layout_weight="1" android:layout_height="wrap_content"
+              android:text="Œil G" android:contentDescription="Œil à gauche de l’écran" android:textSize="12sp"/>
           <Button android:id="@+id/calSelectRight" style="@style/StudioButton"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
-              android:layout_weight="1" android:layout_height="48dp"
-              android:text="Œil D" android:textSize="12sp"/>
+              android:layout_weight="1" android:layout_height="wrap_content"
+              android:text="Œil D" android:contentDescription="Œil à droite de l’écran" android:textSize="12sp"/>
           <Button android:id="@+id/calSelectMouth" style="@style/StudioButton"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
-              android:layout_weight="1" android:layout_height="48dp"
+              android:layout_weight="1" android:layout_height="wrap_content"
               android:text="Bouche" android:textSize="12sp"/>
           <Button android:id="@+id/calPrecisionDone" style="@style/StudioPrimary"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
@@ -86,7 +118,7 @@
               android:text="+" android:textSize="19sp"/>
           <Button android:id="@+id/calCenterView" style="@style/StudioButton"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
-              android:layout_weight="2" android:layout_height="48dp"
+              android:layout_weight="2" android:layout_height="wrap_content"
               android:text="Recentrer" android:textSize="12sp"/>
           <TextView android:id="@+id/calFineStep" android:layout_width="0dp"
               android:layout_weight="1.5" android:layout_height="48dp"
@@ -117,11 +149,10 @@
               android:text="Pas" android:textSize="10sp"/>
         </LinearLayout>
         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:text="Place un repère avec un doigt. Zoome ou déplace le modèle avec deux doigts."
+            android:text="Glisse les repères avec un doigt. Zoome ou déplace le modèle avec deux doigts."
             android:textColor="@color/studio_muted" android:gravity="center" android:textSize="11sp"
             android:padding="3dp"/>
       </LinearLayout>
-    </FrameLayout>
     <LinearLayout android:id="@+id/calOptions" android:layout_width="match_parent"
         android:layout_height="wrap_content" android:orientation="vertical">
       <TextView android:id="@+id/calDiagnostics" style="@style/StudioHint"
@@ -168,6 +199,7 @@
         <LinearLayout android:id="@+id/calAdvanced" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:orientation="vertical">
           <TextView style="@style/StudioSection" android:layout_width="match_parent"
+              android:id="@+id/calAdvancedTitle"
               android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Repères du modèle 3D"/>
           <RadioGroup android:id="@+id/calMode" android:layout_width="match_parent"
               android:layout_height="wrap_content" android:orientation="vertical">

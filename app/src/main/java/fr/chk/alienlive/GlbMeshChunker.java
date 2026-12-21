@@ -20,12 +20,13 @@ final class GlbMeshChunker {
         Chunk(float[] p,float[] u,float[] l,float[] b,short[] i,int[] source){
             points=p;uv=u;lip=l;blink=b;indices=i;sourceVertices=source;
         }
-        float[] remap(float[] target){
+        float[] remap(float[] target){return remap(target,3);}
+        float[] remap(float[] target,int width){
             if(target==null)return null;
             if(sourceVertices==null)throw new IllegalStateException("Table des sommets manquante");
-            float[] result=new float[points.length];
+            float[] result=new float[sourceVertices.length*width];
             for(int i=0;i<sourceVertices.length;i++){
-                System.arraycopy(target,sourceVertices[i]*3,result,i*3,3);
+                System.arraycopy(target,sourceVertices[i]*width,result,i*width,width);
             }
             return result;
         }
@@ -52,11 +53,12 @@ final class GlbMeshChunker {
         for(int id:triangleIndices)if(id<0||id>=n)
             throw new IllegalArgumentException("Index GLB hors du maillage");
         ArrayList<Chunk> chunks=new ArrayList<>();
-        float[] pBuffer=new float[VERTICES_PER_BATCH*3];
-        float[] uBuffer=uv==null?null:new float[VERTICES_PER_BATCH*2];
-        float[] lBuffer=lip==null?null:new float[VERTICES_PER_BATCH*3];
-        float[] bBuffer=blink==null?null:new float[VERTICES_PER_BATCH*3];
-        short[] idxBuffer=new short[INDICES_PER_BATCH];
+        int capacity=Math.min(n,VERTICES_PER_BATCH);
+        float[] pBuffer=new float[capacity*3];
+        float[] uBuffer=uv==null?null:new float[capacity*2];
+        float[] lBuffer=lip==null?null:new float[capacity*3];
+        float[] bBuffer=blink==null?null:new float[capacity*3];
+        short[] idxBuffer=new short[Math.min(triangleIndices.length,INDICES_PER_BATCH)];
         int[] source=keepSource?new int[Math.min(n,VERTICES_PER_BATCH)]:null;
         int[] local=new int[n],epoch=new int[n];
         int currentEpoch=1,vCount=0,indexCount=0;

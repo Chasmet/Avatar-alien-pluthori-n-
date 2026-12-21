@@ -30,7 +30,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
-/** Réglages par avatar. L'assistant lèvres ne change ni les repères ni le mode 3D. */
+/** Mesure caméra et réglage des trois repères sur le modèle importé, indépendants par avatar. */
 public final class FaceCalibrationActivity extends Activity {
     private FaceCalibration current;
     private TextureView camera;
@@ -44,6 +44,11 @@ public final class FaceCalibrationActivity extends Activity {
     private View titleView,instructionsView,optionsView,precisionTools;
     private boolean focused,quickLips,permissionAsked,resumed,lipContours,frontal=true;
     private boolean freezeMotion=true;
+    private boolean importedGlb,modelReady,rigSearching;
+    private int pointMask;
+    private long previewStart;
+    private final Runnable previewFrame=this::previewFrame;
+    private final Runnable detectionTimeout=()->{rigSearching=false;updateRigStatus();};
     private float step=.005f;
     private final Handler updateHandler=new Handler(Looper.getMainLooper());
     private final Runnable reloadFace=()->{if(glb!=null)glb.refreshFaceRig();};
@@ -81,6 +86,7 @@ public final class FaceCalibrationActivity extends Activity {
         int slot=AlienData.character(this);
         boolean custom=slot==AlienData.CUSTOM_CHARACTER;
         GlbCollection.Model imported=custom?GlbCollection.selected(this):null;
+        importedGlb=imported!=null;
         String name=imported==null?AlienData.NAMES[slot]:imported.name;
         quickLips=getIntent().getBooleanExtra("quickLips",false) || (custom&&imported==null);
         boolean liveGlb=AlienData.prefs(this).getBoolean("useModel3D",true)
@@ -89,35 +95,51 @@ public final class FaceCalibrationActivity extends Activity {
         title.setText(quickLips?"Calibrer les lèvres":"Calibration du visage");
         instructions.setText(name+(quickLips?"  ·  Mesure par caméra":"  ·  Repères du modèle 3D"));
         FrameLayout modelSlot=findViewById(R.id.calGlbFrame);
-        if(quickLips){
+        if(quickLips||importedGlb){
             findViewById(R.id.calWorkspaceToolbar).setVisibility(View.GONE);
-            findViewById(R.id.calAdvanced).setVisibility(View.GONE);
+            if(!importedGlb)findViewById(R.id.calAdvanced).setVisibility(View.GONE);
             workspace.getLayoutParams().height=dp(204);
             FrameLayout.LayoutParams previewParams=(FrameLayout.LayoutParams)modelSlot.getLayoutParams();
             previewParams.rightMargin=dp(128);
             FrameLayout.LayoutParams camParams=(FrameLayout.LayoutParams)findViewById(R.id.calCameraSlot).getLayoutParams();
             camParams.gravity=Gravity.CENTER_VERTICAL|Gravity.RIGHT;
         }
-        if(quickLips&&!liveGlb){
+        if(quickLips&&!liveGlb&&!importedGlb){
             portrait=new PortraitPreview(slot);
             modelSlot.addView(portrait,new FrameLayout.LayoutParams(-1,-1));
         }else{
             glb=new Alien3DView(this,new Alien3DView.Status(){
-                @Override public void onReady(){}
+                @Override public void onReady(){
+                    if(!importedGlb || isFinishing() || isDestroyed())return;
+                    modelReady=true;
+                    overlay.setModelAspect(glb.modelAspect());
+                    overlay.setVisibility(focused&&previewStart==0?View.VISIBLE:View.INVISIBLE);
+                    if(focused&&current.hasRig())overlay.post(FaceCalibrationActivity.this::frameModelFace);
+                    updateRigStatus();
+                }
                 @Override public void onError(String error){
-                    runOnUiThread(()->Toast.makeText(FaceCalibrationActivity.this,error,Toast.LENGTH_LONG).show());
+                    if(importedGlb){
+                        modelReady=false;
+                        rigSearching=false;
+                        updateRigStatus();
+                        ((TextView)findViewById(R.id.calRigStatus)).setText(error);
+                    }
+                    Toast.makeText(FaceCalibrationActivity.this,error,Toast.LENGTH_LONG).show();
                 }
             },false);
             modelSlot.addView(glb,new FrameLayout.LayoutParams(-1,-1));
-            if(imported!=null)glb.setCustomModel(imported.file);
-            else glb.setCharacter(slot,!AlienData.prefs(this).getBoolean("experimentalAlpha",false));
-            if(!quickLips)setupPoints(modelSlot);
+            glb.setFaceCalibration(current);
+            if(!quickLips||importedGlb)setupPoints(modelSlot);
+            if(imported!=null){
+                setupImportedModel();
+                glb.setCustomModel(imported.file);
+            }else glb.setCharacter(slot,!AlienData.prefs(this).getBoolean("experimentalAlpha",false));
         }
 
         LinearLayout sliders=findViewById(R.id.calSliders);
         addSlider(sliders,"Sensibilité des lèvres",current.mouthSensitivity,v->current.mouthSensitivity=v);
         addSlider(sliders,"Ouverture maximale",current.mouthMax,v->current.mouthMax=v);
-        if(!quickLips){
+        if(!quickLips||importedGlb){
             addSlider(sliders,"Sensibilité des paupières",current.eyeSensitivity,v->current.eyeSensitivity=v);
             addSlider(sliders,"Amplitude du regard",current.gazeRange,v->current.gazeRange=v);
             addSlider(sliders,"Fluidité du suivi",current.smoothing,v->current.smoothing=v);
@@ -150,6 +172,11 @@ public final class FaceCalibrationActivity extends Activity {
         if(quickLips)((Button)findViewById(R.id.calReset)).setText("Réinitialiser les mesures");
         findViewById(R.id.calSave).setOnClickListener(v->{
             if(capture.running()||capture.needsOpen())return;
+            if(importedGlb&&pointMask!=0&&rigProblem()!=null){
+                Toast.makeText(this,rigProblem(),Toast.LENGTH_LONG).show();
+                if(!focused)setFocused(true);
+                return;
+            }
             current.save(this);
             Toast.makeText(this,"Réglages enregistrés pour cet avatar",Toast.LENGTH_SHORT).show();
             finish();
@@ -165,7 +192,8 @@ public final class FaceCalibrationActivity extends Activity {
         bindCamera();
         applySettings();
         refreshControls();
-        if(!quickLips && current.mode!=FaceCalibration.AUTO)workspace.post(()->setFocused(true));
+        if(importedGlb)setFocused(!quickLips);
+        else if(!quickLips && current.mode!=FaceCalibration.AUTO)workspace.post(()->setFocused(true));
     }
 
     private void setupPoints(FrameLayout modelSlot){
@@ -173,10 +201,17 @@ public final class FaceCalibrationActivity extends Activity {
         modelSlot.addView(overlay,new FrameLayout.LayoutParams(-1,-1));
         overlay.configure(current,new FacePointsOverlay.Listener(){
             @Override public void onMove(int which,float x,float y){
+                if(importedGlb){
+                    pointMask|=1<<which;
+                    rigSearching=false;
+                    updateHandler.removeCallbacks(detectionTimeout);
+                    updateRigStatus();
+                }
                 applySettings();
                 updatePointInfo();
             }
             @Override public void onRelease(){scheduleRigRefresh();}
+            @Override public void onSelect(){updatePointInfo();}
             @Override public void onViewport(float zoom,float dx,float dy){
                 glb.setCalibrationViewport(zoom,dx,dy);
                 updatePointInfo();
@@ -200,6 +235,170 @@ public final class FaceCalibrationActivity extends Activity {
         Switch invert=findViewById(R.id.calReverse);
         invert.setChecked(current.reverseVertical);
         invert.setOnCheckedChangeListener((v,checked)->{current.reverseVertical=checked;applySettings();});
+    }
+
+    private void setupImportedModel(){
+        View tabs=findViewById(R.id.calRigTabs);
+        tabs.setVisibility(View.VISIBLE);
+        findViewById(R.id.calRigActions).setVisibility(View.VISIBLE);
+        findViewById(R.id.calPrecisionDone).setVisibility(View.GONE);
+        findViewById(R.id.calMode).setVisibility(View.GONE);
+        ((TextView)findViewById(R.id.calAdvancedTitle)).setText("Regard et mouvements");
+        findViewById(R.id.calRigTab).setOnClickListener(v->{if(!focused)setFocused(true);});
+        findViewById(R.id.calLipTab).setOnClickListener(v->{if(focused)setFocused(false);});
+        findViewById(R.id.calRigDetect).setOnClickListener(v->{
+            stopPreview();
+            overlay.resetViewport();
+            rigSearching=true;
+            updateRigStatus();
+            updateHandler.removeCallbacks(detectionTimeout);
+            updateHandler.postDelayed(detectionTimeout,10000L);
+            glb.detectRigAgain();
+        });
+        findViewById(R.id.calRigPreview).setOnClickListener(v->{
+            if(previewStart!=0){stopPreview();return;}
+            if(!modelReady || !focused || !resumed)return;
+            glb.clearTracking();
+            glb.setEyeAnimations(true);
+            previewStart=SystemClock.uptimeMillis();
+            overlay.setVisibility(View.INVISIBLE);
+            ((Button)v).setText("Arrêter le test");
+            previewFrame();
+        });
+        if(current.hasRig())pointMask=7;
+        rigSearching=!current.hasRig();
+        if(rigSearching)updateHandler.postDelayed(detectionTimeout,10000L);
+        glb.setRigListener(()->{
+            if(isDestroyed() || isFinishing())return;
+            updateHandler.removeCallbacks(detectionTimeout);
+            rigSearching=false;
+            if(current.autoRig){
+                pointMask=7;
+                if(focused)overlay.post(this::frameModelFace);
+            }
+            overlay.invalidate();
+            updatePointInfo();
+            updateRigStatus();
+        });
+        View.OnLayoutChangeListener resize=(v,l,t,r,b,ol,ot,or,ob)->{
+            if(focused&&b-t!=ob-ot)workspace.post(this::fitEditor);
+        };
+        tabs.addOnLayoutChangeListener(resize);
+        precisionTools.addOnLayoutChangeListener(resize);
+        findViewById(R.id.calScroll).addOnLayoutChangeListener(resize);
+        overlay.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(focused&&current.hasRig()&&pointMask==7&&(r-l!=or-ol||b-t!=ob-ot))frameModelFace();
+        });
+    }
+
+    private void frameModelFace(){
+        if(focused&&modelReady&&current.hasRig()&&pointMask==7)overlay.frameFace();
+    }
+
+    private void fitEditor(){
+        if(!focused||!importedGlb)return;
+        // Réserver la place des commandes au lieu de les superposer au modèle.
+        int room=findViewById(R.id.calScroll).getHeight()-findViewById(R.id.calRigTabs).getHeight()
+            -precisionTools.getHeight()-dp(16);
+        int h=Math.max(dp(210),room);
+        if(workspace.getLayoutParams().height!=h){
+            workspace.getLayoutParams().height=h;
+            workspace.requestLayout();
+        }
+    }
+
+    private void showRigEditor(boolean enable){
+        stopPreview();
+        focused=enable;
+        if(enable){
+            tracker.stop();
+            clearFace("Caméra en pause");
+        }
+        titleView.setVisibility(enable?View.GONE:View.VISIBLE);
+        instructionsView.setVisibility(enable?View.GONE:View.VISIBLE);
+        optionsView.setVisibility(enable?View.GONE:View.VISIBLE);
+        precisionTools.setVisibility(enable?View.VISIBLE:View.GONE);
+        findViewById(R.id.calRigTab).setSelected(enable);
+        findViewById(R.id.calLipTab).setSelected(!enable);
+        findViewById(R.id.calCameraSlot).setVisibility(enable?View.GONE:View.VISIBLE);
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)findViewById(R.id.calGlbFrame).getLayoutParams();
+        lp.rightMargin=enable?0:dp(128);
+        findViewById(R.id.calGlbFrame).setLayoutParams(lp);
+        overlay.setVisibility(enable&&modelReady?View.VISIBLE:View.INVISIBLE);
+        overlay.setPrecision(enable);
+        glb.setEditingRig(enable);
+        glb.setEyeAnimations(!enable);
+        overlay.resetViewport();
+        if(enable){
+            workspace.post(this::fitEditor);
+            overlay.post(this::frameModelFace);
+        }else{
+            workspace.getLayoutParams().height=dp(204);
+            workspace.requestLayout();
+            startTracking();
+            renderDiagnostics();
+        }
+        ((ScrollView)findViewById(R.id.calScroll)).scrollTo(0,0);
+        updateRigStatus();
+    }
+
+    /** Un GLB non reconnu ne doit pas être animé avec des valeurs arbitraires. */
+    private String rigProblem(){
+        if(pointMask!=7){
+            if(pointMask==0)return "Place les deux yeux et le centre des lèvres.";
+            if((pointMask&1)==0)return "Place G sur l’œil à gauche de l’écran.";
+            if((pointMask&2)==0)return "Place D sur l’œil à droite de l’écran.";
+            return "Place B au centre des lèvres.";
+        }
+        if(current.leftX>=current.rightX)return "Place G à gauche de l’écran et D à droite.";
+        if(current.mouthY>=Math.min(current.leftY,current.rightY))return "Place la bouche sous les deux yeux.";
+        if(modelReady&&!ModelRig.plausible(current.leftX,current.leftY,current.rightX,current.rightY,
+                current.mouthX,current.mouthY,glb.modelAspect()))
+            return "Vérifie l’écart des yeux et le centre des lèvres.";
+        return null;
+    }
+
+    private void updateRigStatus(){
+        if(!importedGlb)return;
+        TextView status=findViewById(R.id.calRigStatus);
+        String problem=rigProblem();
+        String message;
+        if(!modelReady)message="Chargement du modèle…";
+        else if(rigSearching)message="Recherche des yeux et de la bouche sur le modèle…";
+        else if(pointMask==0&&glb.hasNativeMouth())
+            message=focused?"Bouche intégrée au GLB. Place les trois repères pour le suivi complet.":"Bouche intégrée au GLB.";
+        else if(problem!=null)message=focused?problem:"Vérifie les yeux et la bouche dans « Repères du GLB ».";
+        else message=current.autoRig?"Repères détectés sur le modèle. Vérifie leur position.":"Repères ajustés sur ce modèle.";
+        if(!message.contentEquals(status.getText()))status.setText(message);
+        findViewById(R.id.calRigDetect).setEnabled(modelReady&&!rigSearching);
+        boolean nativeOnly=pointMask==0&&glb.hasNativeMouth();
+        findViewById(R.id.calRigPreview).setEnabled(modelReady&&!rigSearching&&(problem==null||nativeOnly));
+        if(previewStart==0)((Button)findViewById(R.id.calRigPreview)).setText(
+            nativeOnly?"Tester la bouche":"Tester yeux et bouche");
+    }
+
+    /** Séquence locale sans caméra. Les mêmes entrées animent l'avatar en direct. */
+    private void previewFrame(){
+        if(previewStart==0||!focused||!resumed){stopPreview();return;}
+        float sec=(SystemClock.uptimeMillis()-previewStart)*.001f;
+        if(sec>=2.6f){stopPreview();return;}
+        float blink=pulse(sec,.36f,.20f);
+        glb.setExpression(0f,0f,current.blink(blink),current.blink(blink));
+        float a=pulse(sec,1.05f,.45f),o=pulse(sec,1.82f,.35f),i=pulse(sec,2.29f,.26f);
+        glb.setLivePose(.5f,.5f,0f,current.audioMouth(a+.64f*o+.32f*i),o,i);
+        updateHandler.postDelayed(previewFrame,24L);
+    }
+    private static float pulse(float t,float center,float width){
+        return .5f+.5f*(float)Math.cos(Math.PI*Math.min(1f,Math.abs(t-center)/width));
+    }
+    private void stopPreview(){
+        if(previewStart==0L)return;
+        updateHandler.removeCallbacks(previewFrame);
+        previewStart=0L;
+        glb.clearTracking();
+        glb.setEyeAnimations(!focused);
+        overlay.setVisibility(focused&&modelReady?View.VISIBLE:View.INVISIBLE);
+        updateRigStatus();
     }
 
     private void bindCamera(){
@@ -297,6 +496,7 @@ public final class FaceCalibrationActivity extends Activity {
         save.setEnabled(!partial);
         save.setAlpha(partial?.45f:1f);
         findViewById(R.id.calPrecision).setEnabled(!partial);
+        findViewById(R.id.calRigTab).setEnabled(!partial);
         findViewById(R.id.calPrecisionDone).setEnabled(!partial);
     }
 
@@ -350,7 +550,7 @@ public final class FaceCalibrationActivity extends Activity {
         detectedMouth=facePitch=0f;
         eyeLeftOpen=eyeRightOpen=-1f;
         if(capture.running()||capture.needsOpen())cancelCapture("Mesure interrompue. Recommence au repos.");
-        if(glb!=null)glb.clearTracking();
+        if(glb!=null&&previewStart==0L)glb.clearTracking();
         if(portrait!=null)portrait.reset();
         renderDiagnostics();
     }
@@ -418,16 +618,19 @@ public final class FaceCalibrationActivity extends Activity {
         updatePointInfo();
     }
     private void scheduleRigRefresh(){
+        if(importedGlb){glb.requestRender();return;}
         updateHandler.removeCallbacks(reloadFace);
         // Sur un GLB dense (Annunaki 221k sommets), reconstruire les morphs
         // une seule fois à la fin du glisser, pas à chaque pixel.
         updateHandler.postDelayed(reloadFace,260L);
     }
     private void selectPoint(int which){
+        stopPreview();
         overlay.selectPoint(which);
         updatePointInfo();
     }
     private void nudge(float dx,float dy){
+        stopPreview();
         overlay.nudgeSelected(dx,dy);
         scheduleRigRefresh();
     }
@@ -437,16 +640,17 @@ public final class FaceCalibrationActivity extends Activity {
         String label=which==0?"ŒIL GAUCHE":which==1?"ŒIL DROIT":"BOUCHE";
         float[] p=current.point(which);
         zoomStatus.setText("Zoom "+Math.round(overlay.zoom()*100f)+" %");
-        pointInfo.setText(label+"   X "+String.format(java.util.Locale.FRANCE,"%.1f",p[0]*100f)
-            +" % · Y "+String.format(java.util.Locale.FRANCE,"%.1f",p[1]*100f)+" %");
+        pointInfo.setText(String.format(java.util.Locale.FRANCE,"%s  ·  %.1f %% / %.1f %%  ·  ×%.1f",
+            label,p[0]*100f,p[1]*100f,overlay.zoom()));
         int[] ids={R.id.calSelectLeft,R.id.calSelectRight,R.id.calSelectMouth};
         for(int i=0;i<ids.length;i++){
             View button=findViewById(ids[i]);
-            if(button!=null)button.setAlpha(which==i?1f:.65f);
+            if(button!=null)button.setSelected(which==i);
         }
     }
     private void setFocused(boolean enable){
         if(workspace==null||overlay==null)return;
+        if(importedGlb){showRigEditor(enable);return;}
         focused=enable;
         titleView.setVisibility(enable?View.GONE:View.VISIBLE);
         instructionsView.setVisibility(enable?View.GONE:View.VISIBLE);
@@ -464,8 +668,8 @@ public final class FaceCalibrationActivity extends Activity {
                 |View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
             getWindow().getDecorView().setSystemUiVisibility(flags);
             float density=getResources().getDisplayMetrics().density;
-            h=Math.max((int)(350*density),
-                getResources().getDisplayMetrics().heightPixels-(int)(24*density));
+            h=Math.max((int)(260*density),
+                getResources().getDisplayMetrics().heightPixels-(int)(250*density));
             if(overlay.zoom()<1.25f)overlay.zoomBy(1.6f);
         }else{
             getWindow().getDecorView().setSystemUiVisibility(0);
@@ -508,7 +712,7 @@ public final class FaceCalibrationActivity extends Activity {
         glb.setFaceCalibration(current);
         glb.setReverseVertical(current.reverseVertical);
         glb.setHeadTracking(true);
-        glb.setEyeAnimations(true);
+        glb.setEyeAnimations(!importedGlb||!focused||previewStart!=0);
         glb.setBatterySaver(false);
     }
 
@@ -519,7 +723,7 @@ public final class FaceCalibrationActivity extends Activity {
         startTracking();
     }
     private void startTracking(){
-        if(!resumed||tracker==null||!camera.isAvailable())return;
+        if(!resumed||tracker==null||!camera.isAvailable()||(focused&&importedGlb))return;
         if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
             if(!permissionAsked){
                 permissionAsked=true;
@@ -541,11 +745,18 @@ public final class FaceCalibrationActivity extends Activity {
     }
     @Override protected void onPause(){
         resumed=false;
+        stopPreview();
         updateHandler.removeCallbacks(reloadFace);
         if(tracker!=null)tracker.stop();
         clearFace("Caméra en pause");
         if(glb!=null)glb.onPause();
         super.onPause();
+    }
+
+    @Override protected void onDestroy(){
+        updateHandler.removeCallbacksAndMessages(null);
+        if(importedGlb&&glb!=null)glb.setRigListener(null);
+        super.onDestroy();
     }
 
     /** Le portrait sélectionné remplace l'aperçu GLB lorsqu'il n'y a pas de modèle actif. */

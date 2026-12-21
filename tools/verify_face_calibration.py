@@ -8,7 +8,7 @@ required={
     'FaceCalibration.java':['"face_cal_v1_"','GlbCollection.selected','HYBRID','effectivePoint','mouthSensitivity','reverseVertical','save(Context context)'],
     'FaceCalibrationActivity.java':['TextureView','new FaceTracker','FacePointsOverlay','R.id.calMode','R.id.calSave','R.id.calReverse','R.id.calMouthOpen','R.id.calNeutral','onFacialMeasurements'],
     'FacePointsOverlay.java':['onTouchEvent','onRelease','listener.onMove','settings.setPoint'],
-    'Alien3DView.java':['uEyePoints','uMouthPoint','faceCalibration','setFaceCalibration','refreshFaceRig','GlbFaceAutoRig.fromPositions(positions,faceCalibration)'],
+    'Alien3DView.java':['uEyePoints','uMouthPoint','faceCalibration','setFaceCalibration','refreshFaceRig','ModelRig.plausible','ModelRig.normalise','ModelLandmarkDetector.detect','uRig'],
     'MainActivity.java':['activeCalibration=FaceCalibration.load(this)','model3D.setFaceCalibration','cal.blink','cal.head','cal.mouth'],
     'SettingsActivity.java':['R.id.openFaceCalibration','FaceCalibrationActivity.class']
 }

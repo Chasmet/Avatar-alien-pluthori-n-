@@ -8,11 +8,10 @@ import android.provider.OpenableColumns;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.RandomAccessFile;
-import java.nio.charset.StandardCharsets;
+import java.io.FileInputStream;
+import java.nio.channels.FileChannel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -21,7 +20,8 @@ import java.util.UUID;
  *  Les fichiers restent dans le stockage privé de CHK Alien Live lors des mises à jour APK.
  */
 public final class GlbCollection {
-    private static final int MAX_MODELS=24;
+    // Le nombre de GLB stockés dépend de l'espace libre. Seuls les aperçus en mémoire sont limités.
+    static final int MAX_MODELS_IN_PREVIEW_CACHE=14;
     private static final long MAX_BYTES=65L*1024L*1024L;
     private static final String INDEX="glbCollectionV1",SELECTED="activeCustomGlbId";
 
@@ -36,6 +36,11 @@ public final class GlbCollection {
     private static JSONArray index(Context c){
         try{return new JSONArray(prefs(c).getString(INDEX,"[]"));}
         catch(Exception ignored){return new JSONArray();}
+    }
+    /** Refuser d'écraser une bibliothèque illisible lors d'une opération d'écriture. */
+    private static JSONArray editableIndex(Context c){
+        try{return new JSONArray(prefs(c).getString(INDEX,"[]"));}
+        catch(Exception e){throw new IllegalStateException("Bibliothèque illisible. Tes modèles sont conservés.",e);}
     }
     public static List<Model> list(Context c){
         JSONArray a=index(c);
@@ -53,7 +58,15 @@ public final class GlbCollection {
     }
     public static Model selected(Context c){
         String id=prefs(c).getString(SELECTED,"");
-        for(Model m:list(c))if(m.id.equals(id))return m;
+        if(!id.matches("[a-f0-9\\-]{36}"))return null;
+        File model=new File(folder(c),id+".glb");
+        if(!model.isFile())return null;
+        JSONArray items=index(c);
+        for(int i=items.length()-1;i>=0;i--){
+            JSONObject item=items.optJSONObject(i);
+            if(item!=null&&id.equals(item.optString("id")))
+                return new Model(id,item.optString("name","Personnage GLB"),model);
+        }
         return null;
     }
     public static void select(Context c,String id){
@@ -67,61 +80,96 @@ public final class GlbCollection {
     public static String activeName(Context c){
         Model m=selected(c);return m==null?"Personnage personnalisé":m.name;
     }
-    private static String displayName(Context c,Uri uri){
-        String name="Personnage importé";
+    static String displayName(Context c,Uri uri){
+        String name="file".equals(uri.getScheme())?uri.getLastPathSegment():null;
         try(Cursor cursor=c.getContentResolver().query(uri,
                 new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
             if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);
         }catch(Exception ignored){}
         if(name==null||name.trim().isEmpty())name="Personnage importé";
+        name=cleanName(name);
+        return name.isEmpty()?"Personnage importé":name;
+    }
+    private static String cleanName(String name){
         name=name.replaceAll("(?i)\\.glb(?: \\(\\d+\\))?$","").replaceAll("[\\p{Cntrl}\\\\/]+"," ").trim();
-        return name.substring(0,Math.min(60,name.length()));
+        return name.substring(0,name.offsetByCodePoints(0,Math.min(90,name.codePointCount(0,name.length()))));
     }
-    private static int getInt(byte[] p,int at){
-        return (p[at]&255)|((p[at+1]&255)<<8)|((p[at+2]&255)<<16)|((p[at+3]&255)<<24);
-    }
-    /** Validation de conteneur glTF2 avant publication du modèle à l'application. */
-    static void verify(File file)throws Exception{
-        if(file.length()<36||file.length()>MAX_BYTES)throw new Exception("Fichier GLB trop volumineux ou vide (65 Mo max)");
-        byte[] h=new byte[20];
-        try(RandomAccessFile raf=new RandomAccessFile(file,"r")){
-            raf.readFully(h);
-            if(getInt(h,0)!=0x46546c67||getInt(h,4)!=2||(getInt(h,8)&0xffffffffL)!=file.length())
-                throw new Exception("Le fichier n'est pas un GLB 2.0 valide");
-            int jsonSize=getInt(h,12);
-            if(getInt(h,16)!=0x4e4f534a||jsonSize<10||jsonSize>3*1024*1024
-                    ||20L+jsonSize+8>file.length())throw new Exception("JSON glTF incorrect");
-            byte[] json=new byte[jsonSize];raf.readFully(json);
-            JSONObject gltf=new JSONObject(new String(json,StandardCharsets.UTF_8).trim());
-            if(!gltf.has("meshes")||gltf.getJSONArray("meshes").length()==0)
-                throw new Exception("Aucun maillage 3D dans le GLB");
-            JSONArray required=gltf.optJSONArray("extensionsRequired");
-            if(required!=null)for(int i=0;i<required.length();i++){
-                String ext=required.optString(i);
-                if(!"KHR_materials_unlit".equals(ext)&&!"EXT_texture_webp".equals(ext))
-                    throw new Exception("Extension GLB non prise en charge : "+ext);
+    static synchronized void rename(Context c,String id,String name)throws Exception{
+        String title=cleanName(name);
+        if(title.isEmpty())throw new IllegalArgumentException("Le nom est vide.");
+        JSONArray items=editableIndex(c);
+        for(int i=0;i<items.length();i++){
+            JSONObject item=items.optJSONObject(i);
+            if(item!=null&&id.equals(item.optString("id"))){
+                item.put("name",title);
+                prefs(c).edit().putString(INDEX,items.toString()).apply();
+                return;
             }
-            JSONArray accessors=gltf.optJSONArray("accessors");
-            if(accessors==null)throw new Exception("Aucun sommet GLB");
-            for(int i=0;i<accessors.length();i++){
-                JSONObject a=accessors.getJSONObject(i);
-                if(a.optLong("count",0)>3000000L)throw new Exception("GLB trop dense pour le téléphone");
-            }
-            if(gltf.getJSONArray("meshes").length()>150)throw new Exception("Trop de maillages dans ce GLB");
-            raf.seek(20L+jsonSize);
-            byte[] chunk=new byte[8];raf.readFully(chunk);
-            long dataSize=(getInt(chunk,0)&0xffffffffL);
-            if(getInt(chunk,4)!=0x004e4942||dataSize<8
-                    ||28L+jsonSize+dataSize>file.length())throw new Exception("Données 3D manquantes");
         }
+        throw new IllegalStateException("Modèle introuvable.");
+    }
+    /** Même lecteur que sur la scène. Le suffixe du nom n’est jamais une condition d’import. */
+    static void verify(File file)throws Exception{
+        if(file.length()<36||file.length()>MAX_BYTES)
+            throw new Exception("Fichier GLB trop volumineux ou vide (65 Mo max)");
+        GlbData data;
+        try(FileInputStream in=new FileInputStream(file)){
+            data=new GlbData(in.getChannel().map(FileChannel.MapMode.READ_ONLY,0,file.length()));
+        }
+        JSONObject gltf=data.json;
+        JSONArray required=gltf.optJSONArray("extensionsRequired");
+        if(required!=null)for(int i=0;i<required.length();i++){
+            String ext=required.optString(i);
+            if("KHR_draco_mesh_compression".equals(ext)||"EXT_meshopt_compression".equals(ext)
+                    ||"KHR_meshopt_compression".equals(ext))
+                throw new Exception("Réexporte le GLB sans compression Draco ou Meshopt.");
+            if(!"KHR_materials_unlit".equals(ext)&&!"EXT_texture_webp".equals(ext)
+                    &&!"KHR_mesh_quantization".equals(ext)&&!"KHR_texture_transform".equals(ext))
+                throw new Exception("Extension GLB non prise en charge : "+ext);
+        }
+        // Un lot ne doit pas consommer la mémoire de tous les modèles en même temps.
+        // On vérifie les surfaces visibles une par une avant d’ajouter le fichier à l’index.
+        JSONArray nodes=gltf.getJSONArray("nodes"),meshes=gltf.getJSONArray("meshes");
+        int vertices=1200000,indices=6000000,surfaces=1024;
+        for(int i:new GlbScene(gltf).visible){
+            int meshIndex=nodes.getJSONObject(i).getInt("mesh");
+            JSONArray primitives=meshes.getJSONObject(meshIndex).getJSONArray("primitives");
+            for(int j=0;j<primitives.length();j++){
+                JSONObject primitive=primitives.getJSONObject(j);
+                int mode=primitive.optInt("mode",4);
+                if(mode<4||mode>6)continue;
+                JSONObject attrs=primitive.getJSONObject("attributes");
+                int position=attrs.getInt("POSITION"),count=data.count(position);
+                if(count<3||count>600000||(vertices-=count)<0||--surfaces<0)
+                    throw new Exception("Modèle trop dense ou incomplet. Vérifie le nombre de sommets à l’export.");
+                JSONObject points=data.accessors.getJSONObject(position);
+                if(!points.has("bufferView")&&!points.has("sparse"))throw GlbData.invalid("sommets manquants");
+                data.read(position,3,count);
+                if((indices-=data.triangles(primitive,count).length)<0)
+                    throw new Exception("Réduis le nombre de triangles à l’export.");
+                GlbMaterial mat=new GlbMaterial(gltf,primitive);
+                mat.uv(data,attrs,count);
+                if(mat.texture>=0){
+                    JSONObject texture=gltf.getJSONArray("textures").getJSONObject(mat.texture);
+                    JSONObject image=gltf.getJSONArray("images").getJSONObject(GlbMaterial.source(texture));
+                    if(!image.has("bufferView"))
+                        throw new Exception("Réexporte le GLB avec les textures intégrées.");
+                    JSONObject view=data.views.getJSONObject(image.getInt("bufferView"));
+                    long origin=view.optLong("byteOffset",0),bytes=view.getLong("byteLength");
+                    if(origin<0||bytes<1||bytes>32L*1024*1024||origin>data.bin.limit()-bytes)
+                        throw new Exception("Texture manquante ou trop volumineuse.");
+                }
+            }
+        }
+        if(surfaces==1024)throw new Exception("Aucune surface triangulaire dans le GLB.");
     }
     public static Model importFile(Context c,Uri uri)throws Exception{
-        List<Model> existing=list(c);
-        if(existing.size()>=MAX_MODELS)throw new Exception("24 modèles déjà présents : retire un ancien modèle");
+        return importFile(c,uri,displayName(c,uri),true);
+    }
+    static Model importFile(Context c,Uri uri,String title,boolean activate)throws Exception{
         File dir=folder(c);
         if(!dir.exists()&&!dir.mkdirs())throw new Exception("Stockage local indisponible");
         String id=UUID.randomUUID().toString();
-        String title=displayName(c,uri);
         File staging=new File(dir,id+".part"),saved=new File(dir,id+".glb");
         long bytes=0;
         try{
@@ -137,36 +185,44 @@ public final class GlbCollection {
                 }
                 output.getFD().sync();
             }
-            verify(staging);
-            if(!staging.renameTo(saved))throw new Exception("Impossible d'enregistrer le GLB");
-            JSONArray items=index(c);
-            JSONObject item=new JSONObject();
-            item.put("id",id);item.put("name",title);
-            items.put(item);
-            SharedPreferences.Editor edit=prefs(c).edit()
-                .putString(INDEX,items.toString()).putString(SELECTED,id)
-                .putInt("character",AlienData.CUSTOM_CHARACTER)
-                .putBoolean("useModel3D",true);
-            // Décor annunaki animé proposé à l'importation, sans écraser un décor personnel.
-            if(title.toLowerCase(java.util.Locale.ROOT).contains("annunaki")
-                  &&AlienData.scene(c)==0){
-                edit.putInt("scene",2).putBoolean("animatedWeather",true)
-                    .putInt("weatherMode",0).putInt("weatherIntensity",86);
+            try{verify(staging);}
+            catch(org.json.JSONException e){throw new Exception("Structure GLB incomplète ou incorrecte.",e);}
+            catch(OutOfMemoryError e){throw new Exception("Mémoire insuffisante pour vérifier ce modèle.",e);}
+            synchronized(GlbCollection.class){
+                JSONArray items=editableIndex(c);
+                JSONObject item=new JSONObject();
+                item.put("id",id);item.put("name",title);
+                items.put(item);
+                SharedPreferences.Editor edit=prefs(c).edit().putString(INDEX,items.toString());
+                if(activate)edit.putString(SELECTED,id)
+                    .putInt("character",AlienData.CUSTOM_CHARACTER).putBoolean("useModel3D",true);
+                if(activate&&title.toLowerCase(java.util.Locale.ROOT).contains("annunaki")
+                        &&AlienData.scene(c)==0){
+                    edit.putInt("scene",2).putBoolean("animatedWeather",true)
+                        .putInt("weatherMode",0).putInt("weatherIntensity",86);
+                }
+                if(!staging.renameTo(saved))throw new Exception("Impossible d'enregistrer le GLB");
+                edit.apply();
             }
-            edit.apply();
             return new Model(id,title,saved);
         }finally{if(staging.exists())staging.delete();}
     }
-    public static void delete(Context c,String id){
-        JSONArray items=index(c),remaining=new JSONArray();
+    public static synchronized void delete(Context c,String id){
+        JSONArray items=editableIndex(c),remaining=new JSONArray();
         for(int i=0;i<items.length();i++){
             JSONObject item=items.optJSONObject(i);
             if(item!=null&&!id.equals(item.optString("id")))remaining.put(item);
         }
-        for(Model m:list(c))if(m.id.equals(id)){m.file.delete();break;}
+        for(Model m:list(c))if(m.id.equals(id)){
+            if(!m.file.delete())throw new IllegalStateException("Impossible de retirer le modèle.");
+            GlbThumbnail.file(m.file).delete();
+            break;
+        }
         SharedPreferences.Editor edit=prefs(c).edit().putString(INDEX,remaining.toString());
-        if(id.equals(prefs(c).getString(SELECTED,"")))
-            edit.remove(SELECTED).putInt("character",0);
+        if(id.equals(prefs(c).getString(SELECTED,""))){
+            edit.remove(SELECTED);
+            if(AlienData.character(c)==AlienData.CUSTOM_CHARACTER)edit.putInt("character",0);
+        }
         edit.apply();
     }
 }

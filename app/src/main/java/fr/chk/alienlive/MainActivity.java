@@ -87,7 +87,12 @@ public final class MainActivity extends Activity {
         setContentView(R.layout.activity_main);
         stage=findViewById(R.id.alienStage);
         model3D=new Alien3DView(this,new Alien3DView.Status(){
-            @Override public void onReady(){model3DReady=true;sync3DMode();}
+            @Override public void onReady(){
+                model3DReady=true;sync3DMode();
+                GlbCollection.Model selected=GlbCollection.selected(MainActivity.this);
+                if(selected!=null&&model3D.isShowingCustom(selected.file))
+                    GlbThumbnail.capture(model3D,selected.file);
+            }
             @Override public void onError(String message){
                 model3DReady=false;sync3DMode();
                 if(status!=null)Toast.makeText(MainActivity.this,message+" · Retour au portrait",Toast.LENGTH_LONG).show();
@@ -97,6 +102,16 @@ public final class MainActivity extends Activity {
         frame.addView(model3D,1,new android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT));
+        model3D.setRigListener(()->{
+            if(!resumed||activeCalibration==null||activeCustomGlbId.isEmpty())return;
+            boolean usable=activeCalibration.hasRig()||model3D.hasNativeMouth();
+            if(usable)renderMode.setText("GLB · VISAGE");
+            else{
+                renderMode.setText("GLB · À CALIBRER");
+                if(!full)Toast.makeText(MainActivity.this,
+                    "Place les yeux et la bouche dans Calibrer → Repères du GLB.",Toast.LENGTH_LONG).show();
+            }
+        });
         model3D.setVisibility(View.VISIBLE);
         controls=findViewById(R.id.controlPanel);
         header=findViewById(R.id.header);
@@ -209,8 +224,11 @@ public final class MainActivity extends Activity {
             @Override public void onStatus(String message){
                 runOnUiThread(()->{
                     if(!resumed)return;
+                    boolean lost=message.startsWith("Visage non détecté");
+                    if(lost && lastFaceMouthAt>0L &&
+                            SystemClock.uptimeMillis()-lastFaceMouthAt<LipMotion.FACE_TIMEOUT)return;
                     status.setText(message);
-                    if(message.startsWith("Visage non détecté")){
+                    if(lost){
                         clearFace();
                         if(faceDiagnostics.getVisibility()==View.VISIBLE)
                             faceDiagnostics.setText("Visage non détecté : replace-toi devant la caméra");
@@ -254,7 +272,8 @@ public final class MainActivity extends Activity {
         previous3DWanted=wanted;
         model3D.setVisibility(wanted?View.VISIBLE:View.GONE);
         stage.set3DMode(wanted&&model3DReady);
-        renderMode.setText(wanted&&model3DReady?"MODÈLE 3D":"PORTRAIT 2D");
+        renderMode.setText(wanted&&model3DReady?(importedWanted?
+            (activeCalibration!=null&&activeCalibration.hasRig()?"GLB · VISAGE":"MODÈLE GLB"):"MODÈLE 3D"):"PORTRAIT 2D");
         characterName.setText(stage.characterName());
         sceneName.setText(stage.sceneName());
         model3D.setHeadTracking(AlienData.prefs(this).getBoolean("followHead",true));
@@ -339,7 +358,7 @@ public final class MainActivity extends Activity {
         model3D.setFaceCalibration(activeCalibration);
         model3D.refreshFaceRig();
         faceDiagnostics.setVisibility(AlienData.prefs(this).getBoolean("faceDiagnostics",false)?View.VISIBLE:View.GONE);
-        model3D.onResume();
+
         motion.configure(AlienData.prefs(this).getInt("lipProfile",LipMotion.NATURAL),
                          AlienData.prefs(this).getInt("lipDelay",0));
         lipValue.setText(animateLips?"0 %":"—");
@@ -348,6 +367,7 @@ public final class MainActivity extends Activity {
         stage.removeCallbacks(lipTicker);
         stage.postOnAnimation(lipTicker);
         sync3DMode();
+        model3D.onResume();
         saver=AlienData.prefs(this).getBoolean("saveBattery",false);
         tracker.setSaver(saver);
         if(!animateLips)lipOnlyRequested=false;

@@ -16,6 +16,32 @@ public final class FaceCalibration {
     // Les positions sont normalisées X gauche->droite et Y bas->haut.
     public float leftX=.375f,leftY=.705f,rightX=.625f,rightY=.705f,mouthX=.50f,mouthY=.54f;
     private final String key;
+    public volatile boolean autoRig;
+    private volatile boolean manualRig;
+    volatile int pointRevision;
+    public boolean hasRig(){return autoRig || manualRig;}
+    boolean isForModel(String id){return key.equals("face_cal_v1_import_"+id);}
+    boolean manualPoints(){return manualRig;}
+    void detected(float[] values){
+        leftX=values[0];leftY=values[1];rightX=values[2];rightY=values[3];
+        mouthX=values[4];mouthY=values[5];
+        manualRig=false;autoRig=true;pointRevision++;
+    }
+    private void writePoints(JSONObject j)throws Exception{
+        j.put("leftX",leftX).put("leftY",leftY).put("rightX",rightX).put("rightY",rightY)
+            .put("mouthX",mouthX).put("mouthY",mouthY).put("autoRig",autoRig).put("manualRig",manualRig);
+    }
+    // A background recognition must never commit pending slider changes.
+    void saveAutoPoints(Context context){
+        if(!autoRig)return;
+        try{
+            SharedPreferences prefs=AlienData.prefs(context);
+            JSONObject j=new JSONObject(prefs.getString(key,"{}"));
+            if(j.optBoolean("manualRig",false))return;
+            writePoints(j);
+            prefs.edit().putString(key,j.toString()).apply();
+        }catch(Exception ignored){}
+    }
     private FaceCalibration(String key){this.key=key;}
     public static String keyFor(Context context){
         int character=AlienData.character(context);
@@ -50,6 +76,10 @@ public final class FaceCalibration {
             f.neutralMouth=clamp((float)j.optDouble("neutralMouth",0));
             f.openMouthReference=clamp((float)j.optDouble("openMouthReference",1));
             f.mouthY=clamp((float)j.optDouble("mouthY",.54));
+            f.autoRig=j.optBoolean("autoRig",false);
+            boolean moved=f.leftX!=.375f||f.leftY!=.705f||f.rightX!=.625f||f.rightY!=.705f||
+                f.mouthX!=.5f||f.mouthY!=.54f;
+            f.manualRig=j.optBoolean("manualRig",!f.autoRig&&moved&&f.mode!=AUTO);
         }catch(Exception ignored){}
         return f;
     }
@@ -64,6 +94,7 @@ public final class FaceCalibration {
                 .put("rightX",rightX).put("rightY",rightY)
                 .put("mouthX",mouthX).put("mouthY",mouthY)
                 .put("neutralMouth",neutralMouth).put("openMouthReference",openMouthReference);
+            writePoints(j);
             AlienData.prefs(context).edit().putString(key,j.toString()).apply();
         }catch(Exception e){throw new IllegalStateException("Impossible de sauvegarder la calibration",e);}
     }
@@ -106,11 +137,14 @@ public final class FaceCalibration {
         float cy=which==0?leftY:which==1?rightY:mouthY;
         float dx=which==0?.375f:which==1?.625f:.50f;
         float dy=which==2?.54f:.705f;
-        float weight=mode==AUTO?0f:mode==MANUAL?1f:.8f;
+        float weight=key.startsWith("face_cal_v1_import_")&&hasRig()?1f:mode==AUTO?0f:mode==MANUAL?1f:.8f;
         result[0]=dx+(cx-dx)*weight;result[1]=dy+(cy-dy)*weight;
     }
     public void setPoint(int which,float x,float y){
         x=clamp(x);y=clamp(y);
+        if(key.startsWith("face_cal_v1_import_")){
+            autoRig=false;manualRig=true;mode=MANUAL;pointRevision++;
+        }
         if(which==0){leftX=x;leftY=y;}
         else if(which==1){rightX=x;rightY=y;}
         else {mouthX=x;mouthY=y;}

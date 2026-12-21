@@ -1,12 +1,9 @@
 package fr.chk.alienlive;
 
 import android.content.Context;
-import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.PixelFormat;
 import android.opengl.GLES20;
 import android.opengl.GLSurfaceView;
-import android.opengl.GLUtils;
 import android.opengl.Matrix;
 import android.util.Log;
 import org.json.JSONArray;
@@ -14,7 +11,6 @@ import org.json.JSONObject;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
-import java.io.DataInputStream;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -60,7 +56,7 @@ public final class Alien3DView extends GLSurfaceView {
     private volatile boolean reverseVertical=false;
     private volatile FaceCalibration faceCalibration=null;
     private volatile float calibrationZoom=1f,calibrationPanX=0f,calibrationPanY=0f;
-    private volatile boolean calibrationViewActive=false;
+    
     private volatile boolean saver=false;
     private volatile boolean eyesEnabled=true;
     private volatile boolean naturalModel=true;
@@ -68,7 +64,23 @@ public final class Alien3DView extends GLSurfaceView {
     private volatile String activeAsset="pluthorien_alpha.glb";
     private volatile File activeCustomFile=null;
     private volatile boolean reloadModel=false;
-    private boolean framesActive=false;
+    private volatile boolean framesActive=false,editingRig;
+    private volatile int modelRevision,rigRequest;
+    private volatile Runnable rigListener;
+    private volatile boolean manualRequest;
+    public void setEditingRig(boolean edit){editingRig=edit;requestRender();}
+    public float modelAspect(){return renderer.aspect;}
+    public boolean isShowingCustom(File source){
+        return source!=null&&source.equals(activeCustomFile)&&source.equals(renderer.shown)
+            && !reloadModel&&renderer.loaded;
+    }
+    public void setRigListener(Runnable action){rigListener=action;}
+    public void detectRigAgain(){
+        if(activeCustomFile==null)return;
+        manualRequest=true;rigRequest++;requestRender();
+    }
+    public boolean hasNativeMouth(){return renderer.nativeMouth;}
+    private void reportRig(){Runnable listener=rigListener;if(listener!=null)listener.run();}
     private final Runnable frameTicker=new Runnable(){
         @Override public void run(){
             if(!framesActive)return;
@@ -128,13 +140,13 @@ public final class Alien3DView extends GLSurfaceView {
      * Ce réglage n'agit pas sur la taille des GLB en LIVE.
      */
     public void setCalibrationViewport(float zoom,float offsetX,float offsetY){
-        calibrationViewActive=true;
+
         calibrationZoom=Math.max(1f,Math.min(5f,zoom));
-        calibrationPanX=Math.max(-1.5f,Math.min(1.5f,offsetX));
-        calibrationPanY=Math.max(-1.5f,Math.min(1.5f,offsetY));
+        calibrationPanX=Math.max(-2.25f,Math.min(2.25f,offsetX));
+        calibrationPanY=Math.max(-2.25f,Math.min(2.25f,offsetY));
         requestRender();
     }
-    public void refreshFaceRig(){if(activeCustomFile!=null){reloadModel=true;requestRender();}}
+    public void refreshFaceRig(){requestRender();}
     public void setBatterySaver(boolean enable){saver=enable;}
     public void setEyeAnimations(boolean enabled){eyesEnabled=enabled;}
     public void setNaturalModel(boolean enable){naturalModel=enable;}
@@ -144,7 +156,7 @@ public final class Alien3DView extends GLSurfaceView {
         boolean wasCustom=activeCustomFile!=null;
         activeCustomFile=null;
         if(wasCustom||!asset.equals(activeAsset)){
-            activeAsset=asset;
+            activeAsset=asset;modelRevision++;manualRequest=false;
             reloadModel=true;
             requestRender();
         }else if(renderer.loaded){
@@ -156,7 +168,10 @@ public final class Alien3DView extends GLSurfaceView {
     public void setCustomModel(File source){
         if(source==null||!source.isFile())return;
         File previous=activeCustomFile;
-        if(previous!=null&&previous.equals(source)&&renderer.loaded)return;
+        if(isShowingCustom(source)){
+            post(()->{if(isShowingCustom(source))renderer.callback.onReady();});return;
+        }
+        modelRevision++;manualRequest=false;
         activeCustomFile=source;
         reloadModel=true;
         requestRender();
@@ -172,6 +187,18 @@ public final class Alien3DView extends GLSurfaceView {
     public void setHeadTracking(boolean enable){useHead=enable;}
 
     private final class StageRenderer implements GLSurfaceView.Renderer {
+        private volatile float aspect=1f;
+        private volatile File shown;
+        private volatile boolean nativeMouth;
+        private boolean nativeBlink,nativeRound,nativeWide;
+        private int viewportW,viewportH,knownVertices,scannedRequest=-1,loadedRevision;
+        private FaceCalibration attempted,depthOwner;
+        private int depthRevision=-1;
+        private final ModelRig.Depth depthMap=new ModelRig.Depth();
+        private float surfaceDepth;
+        private float[] reference;
+        private long previousTick;
+        private final float[] ortho=new float[16];
         private final Context context;
         private final Status callback;
         private final float[] projection=new float[16],view=new float[16],root=new float[16],tmp=new float[16],mvp=new float[16],local=new float[16],vm=new float[16];
@@ -180,9 +207,10 @@ public final class Alien3DView extends GLSurfaceView {
         private int program,positionLoc,uvLoc,mvpLoc,baseLoc,texLoc,useTexLoc,lightLoc,lipLoc;
         private int mouthMorphLoc,blinkMorphLoc,mouthMorphWeightLoc,blinkMorphWeightLoc;
         private int smileLoc,roundMorphLoc,wideMorphLoc,shapeMaskLoc,jawLoc;
-        private int eyePointsLoc,mouthPointLoc;
-        private int importedLoc,faceLoc,gazeLoc,breathLoc,headMotionLoc;
-        private int textureId;
+        private int eyePointsLoc,mouthPointLoc,rigLoc;
+        private int importedLoc,faceLoc,gazeLoc,headMotionLoc;
+        private final GlbTextures textures=new GlbTextures();
+        private int tintLoc,cutoffLoc;
         private float centerX=0f,centerY=0f,centerZ=0f,customScale=1f;
         private float faceMinY=0f,faceWidth=1f,faceHeight=1f;
         private volatile boolean loaded;
@@ -191,15 +219,18 @@ public final class Alien3DView extends GLSurfaceView {
         private final String VERTEX="""
             attribute vec3 aPos;
             attribute vec2 aUv;
+            attribute vec4 aTint;
+            varying lowp vec4 vTint;
             attribute vec3 aMouthMorph;
             attribute vec3 aBlinkMorph;
             attribute vec3 aRoundMorph, aWideMorph;
             uniform mat4 uMvp;
-            uniform float uLip, uMouthWeight, uImported, uBreath, uFrontZ;
+            uniform float uLip, uMouthWeight, uImported, uFrontZ;
             uniform vec2 uBlinkWeight;
             uniform vec3 uCorners;
             uniform vec2 uGaze, uHeadMotion, uMouthPoint;
             uniform vec4 uFace, uEyePoints, uDetail, uSurface, uJaw;
+            uniform vec4 uRig; // eye separation, pivot depth, roll, valid
             uniform vec2 uShapeMask;
             varying mediump vec2 vUv;
             varying mediump float vLight;
@@ -214,19 +245,75 @@ public final class Alien3DView extends GLSurfaceView {
                 uv.y+=uSurface.z;
                 float side=smoothstep(-.025,.025,uv.x-.5*(uEyePoints.x+uEyePoints.z));
                 float eyeBlink=mix(uBlinkWeight.y,uBlinkWeight.x,side);
+                if(uImported>.5){
+                    // One coordinate system for all the meshes of a character.
+                    // Eye distance is a physical length, independent of body height.
+                    float d=max(.00001,uRig.x);
+                    vec3 q=aPos+aMouthMorph*uMouthWeight+aBlinkMorph*eyeBlink;
+                    q+=aRoundMorph*uDetail.z+aWideMorph*uDetail.w;
+                    vInnerLip=vec3(0.);
+                    if(uRig.w>.5){
+                        vec2 lips=(uv-uMouthPoint)*scale/d;
+                        vec2 eyesL=(uv-uEyePoints.xy)*scale/d;
+                        vec2 eyesR=(uv-uEyePoints.zw)*scale/d;
+                        vec2 mid=(uEyePoints.xy+uEyePoints.zw)*.5;
+                        vec2 head=(uv-mid)*scale/d;
+                        float plane=smoothstep(-.30,-.04,(aPos.z-uFrontZ)/d);
+                        float face=plane*uSurface.x;
+                        float oral=region(lips,vec2(.45,.225))*face;
+                        float smile=mix(uCorners.y,uCorners.x,smoothstep(-.2,.2,lips.x));
+                        float corner=smoothstep(.04,.40,abs(lips.x));
+                        vec2 shape=uDetail.zw*uShapeMask;
+                        // Never drive a fallback jaw on top of a native morph.
+                        // A continuous field prevents a tear between the two lips.
+                        float jaw=uLip*uSurface.w;
+                        float lower=1.-smoothstep(-.074,.042,lips.y);
+                        float chin=region(lips+vec2(0.,.17),vec2(.45,.37))*face;
+                        q.y+=d*(jaw*(.022*(1.-lower)*oral-.205*lower*chin)
+                            +.064*smile*corner*oral);
+                        q.z+=d*(.046*shape.x*oral-.046*jaw*lower*chin);
+                        q.x+=d*oral*(lips.x*(.10*smile-.34*shape.x+.29*shape.y)+.043*uCorners.z);
+                        float le=region(eyesL,vec2(.245,.159))*face;
+                        float re=region(eyesR,vec2(.245,.159))*face;
+                        q.y-=d*uSurface.y*(eyesL.y*le*uBlinkWeight.y+
+                              eyesR.y*re*uBlinkWeight.x)*.99;
+                        q.xy+=uGaze*(le*(1.-uBlinkWeight.y)+re*(1.-uBlinkWeight.x))*d*.017;
+                        float cheek=face*(uDetail.x*region(eyesR+vec2(0.,.41),vec2(.26,.26))
+                                         +uDetail.y*region(eyesL+vec2(0.,.41),vec2(.26,.26)));
+                        q.y+=d*.034*cheek;
+                        q.z+=d*.022*cheek;
+                        vInnerLip=vec3(clamp(lips/vec2(.30,.056),vec2(-4.),vec2(4.)),jaw*face);
+                        // Pivot below the jaw, not halfway up the export or at world Z=0.
+                        float gap=(mid.y-uMouthPoint.y)*scale.y/d;
+                        float neck=smoothstep(-.83,-.17,lips.y)*(1.-smoothstep(1.11,1.93,abs(head.x)));
+                        float turn=uHeadMotion.x*neck, tilt=uHeadMotion.y*neck;
+                        float roll=uRig.z*neck;
+                        vec3 pivot=vec3(uFace.x+(mid.x-.5)*scale.x,
+                            uFace.y+mid.y*scale.y-(gap+.47)*d,uRig.y);
+                        vec3 v=q-pivot;
+                        float c=cos(turn),sn=sin(turn);
+                        v=vec3(v.x*c+v.z*sn,v.y,-v.x*sn+v.z*c);
+                        c=cos(tilt);sn=sin(tilt);
+                        v=vec3(v.x,v.y*c-v.z*sn,v.y*sn+v.z*c);
+                        c=cos(roll);sn=sin(roll);
+                        q=pivot+vec3(v.x*c-v.y*sn,v.x*sn+v.y*c,v.z);
+                    }
+                    vUv=aUv;vTint=aTint;
+                    vLight=1.;
+                    gl_Position=uMvp*vec4(q,1.);
+                    return;
+                }
                 vec2 lip=uv-uMouthPoint;
                 float smile=mix(uCorners.y,uCorners.x,smoothstep(-.045,.045,lip.x));
                 float lipMask=region(lip,vec2(uJaw.w*1.35,.055));
                 float lower=1.-smoothstep(-.011,.010,lip.y);
                 // Imported deltas use the complete native rig. The generated
                 // heads need a local mask because their targets share a template.
-                float nativeWeight=uImported>.5?1.:.28*lipMask*smoothstep(.004,.030,uv.y-uJaw.z);
-                vec3 pos=aPos+aMouthMorph*uMouthWeight*(uImported>.5?1.:nativeWeight*lower);
+                float nativeWeight=.28*lipMask*smoothstep(.004,.030,uv.y-uJaw.z);
+                vec3 pos=aPos+aMouthMorph*uMouthWeight*(nativeWeight*lower);
                 pos+=nativeWeight*(aRoundMorph*uDetail.z+aWideMorph*uDetail.w);
                 vec2 shape=uDetail.zw*uShapeMask;
                 float front=uSurface.x;
-                if(uImported>.5)
-                    front*=smoothstep(uFrontZ-.02*scale.x,uFrontZ+.05*scale.x,aPos.z);
                 float leftWeight=region(uv-mix(uEyePoints.zw,uMouthPoint,.48)-vec2(.055,0.),vec2(.10,.080));
                 float rightWeight=region(uv-mix(uEyePoints.xy,uMouthPoint,.48)+vec2(.055,0.),vec2(.10,.080));
                 float cheek=uDetail.x*leftWeight+uDetail.y*rightWeight;
@@ -238,20 +325,10 @@ public final class Alien3DView extends GLSurfaceView {
                 pos.x+=front*scale.x*.038*uCorners.z*lipMask;
                 vec2 dl=uv-uEyePoints.xy, dr=uv-uEyePoints.zw;
                 float le=region(dl,vec2(.095,.036)), re=region(dr,vec2(.095,.036));
-                pos+=aBlinkMorph*eyeBlink*(uImported>.5?1.:.25*(le+re));
+                pos+=aBlinkMorph*eyeBlink*(.25*(le+re));
                 pos.y-=front*uSurface.y*scale.y*(dl.y*le*uBlinkWeight.y+dr.y*re*uBlinkWeight.x)*1.55;
                 pos.xy+=front*uGaze*(le*(1.-uBlinkWeight.y)+re*(1.-uBlinkWeight.x))*scale*.012;
-                if(uImported>.5){
-                    pos.y+=uBreath*max(0.0,.35-uv.y)*scale.y*.012;
-                    float neck=smoothstep(.39,.53,uv.y);
-                    vec2 angle=uHeadMotion*neck;
-                    vec3 origin=vec3(uFace.x,uFace.y+.40*scale.y,0.0);
-                    vec3 v=pos-origin;
-                    float c=cos(angle.x),sn=sin(angle.x);
-                    v=vec3(v.x*c+v.z*sn,v.y,-v.x*sn+v.z*c);
-                    c=cos(angle.y);sn=sin(angle.y);
-                    pos=origin+vec3(v.x,v.y*c-v.z*sn,v.y*sn+v.z*c);
-                }else if(uLip>0.){
+                if(uLip>0.){
                     // Apply the same hinge to the two pieces. At positive Z,
                     // a positive X rotation lowers the chin. Weights taper at
                     // the cheeks and above the mouth, keeping the nose fixed.
@@ -263,7 +340,7 @@ public final class Alien3DView extends GLSurfaceView {
                     pos.y+=uLip*scale.y*.008*(1.-lower)*lipMask;
                 }
                 vInnerLip=vec3(lip.x/uJaw.w,lip.y/.012,uLip);
-                vUv=aUv;
+                vUv=aUv;vTint=aTint;
                 vLight=.86+.14*max(0.,pos.z);
                 gl_Position=uMvp*vec4(pos,1.);
             }
@@ -276,9 +353,14 @@ public final class Alien3DView extends GLSurfaceView {
             uniform sampler2D uTexture;
             uniform vec4 uBase;
             uniform float uUseTexture;
+            uniform float uCutoff;
+            varying lowp vec4 vTint;
             void main(){
-                vec4 c=uBase;
+                vec4 c=uBase*vTint;
                 if(uUseTexture>0.5)c*=texture2D(uTexture,vUv);
+                if(uCutoff<0.)c.a=1.;
+                else if(c.a<uCutoff)discard;
+                else if(uCutoff>.001)c.a=1.;
                 // The shade follows the actual deformed mesh, including yaw.
                 if(vInnerLip.z>0.){
                     float depth=1.-smoothstep(.18,1.,dot(vInnerLip.xy,vInnerLip.xy));
@@ -293,11 +375,15 @@ public final class Alien3DView extends GLSurfaceView {
             GLES20.glEnable(GLES20.GL_DEPTH_TEST);
             GLES20.glDisable(GLES20.GL_CULL_FACE);
             GLES20.glEnable(GLES20.GL_BLEND);
-            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            GLES20.glBlendFuncSeparate(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA,
+                GLES20.GL_ONE,GLES20.GL_ONE_MINUS_SRC_ALPHA);
+            textures.clear(true);
             try{
                 program=link(VERTEX,FRAGMENT);
                 positionLoc=GLES20.glGetAttribLocation(program,"aPos");
                 uvLoc=GLES20.glGetAttribLocation(program,"aUv");
+                tintLoc=GLES20.glGetAttribLocation(program,"aTint");
+                cutoffLoc=GLES20.glGetUniformLocation(program,"uCutoff");
                 mvpLoc=GLES20.glGetUniformLocation(program,"uMvp");
                 baseLoc=GLES20.glGetUniformLocation(program,"uBase");
                 texLoc=GLES20.glGetUniformLocation(program,"uTexture");
@@ -306,7 +392,6 @@ public final class Alien3DView extends GLSurfaceView {
                 importedLoc=GLES20.glGetUniformLocation(program,"uImported");
                 faceLoc=GLES20.glGetUniformLocation(program,"uFace");
                 gazeLoc=GLES20.glGetUniformLocation(program,"uGaze");
-                breathLoc=GLES20.glGetUniformLocation(program,"uBreath");
                 headMotionLoc=GLES20.glGetUniformLocation(program,"uHeadMotion");
                 mouthMorphLoc=GLES20.glGetAttribLocation(program,"aMouthMorph");
                 roundMorphLoc=GLES20.glGetAttribLocation(program,"aRoundMorph");
@@ -320,20 +405,23 @@ public final class Alien3DView extends GLSurfaceView {
                 surfaceLoc=GLES20.glGetUniformLocation(program,"uSurface");
                 frontZLoc=GLES20.glGetUniformLocation(program,"uFrontZ");
                 smileLoc=GLES20.glGetUniformLocation(program,"uCorners");
+                rigLoc=GLES20.glGetUniformLocation(program,"uRig");
                 eyePointsLoc=GLES20.glGetUniformLocation(program,"uEyePoints");
                 mouthPointLoc=GLES20.glGetUniformLocation(program,"uMouthPoint");
                 lightLoc=0;
                 reloadModel=false;
                 readModel();
                 loaded=!meshes.isEmpty();
-                if(loaded)post(()->callback.onReady());
+                if(loaded)post(()->{if(loadedRevision==modelRevision&&!reloadModel)callback.onReady();});
                 else post(()->callback.onError("GLB sans géométrie"));
-            }catch(Exception e){
+            }catch(Exception | OutOfMemoryError e){
+                meshes.clear();textures.clear(false);
                 loaded=false;Log.e("CHK-GLB","Impossible de charger le modèle",e);
-                post(()->callback.onError("3D indisponible : "+e.getClass().getSimpleName()));
+                post(()->callback.onError(loadError(e)));
             }
         }
         @Override public void onSurfaceChanged(GL10 gl,int width,int height){
+            viewportW=width;viewportH=height;
             GLES20.glViewport(0,0,width,height);
             float ratio=Math.max(.1f,width/(float)Math.max(1,height));
             Matrix.perspectiveM(projection,0,48f,ratio,.1f,80f);
@@ -345,17 +433,36 @@ public final class Alien3DView extends GLSurfaceView {
                 try{
                     readModel();
                     loaded=!meshes.isEmpty();
-                    if(loaded)post(()->callback.onReady());
+                    if(loaded)post(()->{if(loadedRevision==modelRevision&&!reloadModel)callback.onReady();});
                     else post(()->callback.onError("Modèle 3D vide"));
-                }catch(Exception error){
+                }catch(Exception | OutOfMemoryError error){
+                    meshes.clear();textures.clear(false);
                     loaded=false;
                     Log.e("CHK-GLB","Chargement de "+activeAsset,error);
-                    post(()->callback.onError("Modèle 3D indisponible"));
+                    post(()->callback.onError(loadError(error)));
                 }
             }
-            if(!loaded)return;
+            if(!loaded||reloadModel||loadedRevision!=modelRevision)return;
             FaceCalibration cal=faceCalibration;
+            boolean imported=shown!=null;
+            boolean scan=imported && cal!=null && framesActive && viewportW>0 && viewportH>0
+                    && (attempted!=cal || scannedRequest!=rigRequest);
+            boolean neutral=false,explicitRequest=false;
+            if(scan){
+                String fileName=shown.getName();
+                if(!cal.isForModel(fileName.substring(0,fileName.length()-4)))return;
+                attempted=cal;scannedRequest=rigRequest;
+                boolean explicit=manualRequest;explicitRequest=explicit;manualRequest=false;
+                if(explicit||!cal.hasRig()){
+                    neutral=true;
+                    if(reference!=null)submitRig(cal,reference.clone(),explicit);
+                }else post(Alien3DView.this::reportRig);
+            }
             float blend=cal==null?.16f:cal.smoothingFactor();
+            long tick=android.os.SystemClock.uptimeMillis();
+            float frame=previousTick==0?1f:Math.max(.15f,Math.min(3f,(tick-previousTick)/33.333f));
+            previousTick=tick;
+            blend=1f-(float)Math.pow(1f-blend,frame);
             easedYaw+=(yaw-easedYaw)*blend;
             easedPitch+=(pitch-easedPitch)*blend;
             float jawOpen,round,wide;
@@ -377,28 +484,31 @@ public final class Alien3DView extends GLSurfaceView {
             easedSmileL+=((tracking?smileLeft:0f)-easedSmileL)*.40f;
             easedSmileR+=((tracking?smileRight:0f)-easedSmileR)*.40f;
             easedSlide+=((tracking?lipSlide:0f)-easedSlide)*.50f;
-            Matrix.setLookAtM(view,0,0f,0f,3.7f,0f,-.13f,0f,0f,1f,0f);
             Matrix.setIdentityM(root,0);
-            // Calibrage : déplacer/zoomer les vrais sommets au même rythme que les
-            // repères à l'écran. FOV verticale 48° et caméra à 3,7 unités.
-            if(calibrationZoom>1f||calibrationPanX!=0f||calibrationPanY!=0f){
-                float worldHeight=3.7f*2f*.4452287f;
-                float aspect=Math.max(.1f,getWidth()/(float)Math.max(1,getHeight()));
-                Matrix.translateM(root,0,calibrationPanX*worldHeight*aspect,
-                     -calibrationPanY*worldHeight,0f);
-                Matrix.scaleM(root,0,calibrationZoom,calibrationZoom,calibrationZoom);
-            }
-            boolean imported=activeCustomFile!=null;
-            float breath=calibrationViewActive?0f:(float)Math.sin(t*1.7f);
-            Matrix.translateM(root,0,(easedX-.5f)*.34f,(.5f-easedY)*.23f+(imported?breath*.008f:0f),0f);
-            if(imported&&!calibrationViewActive&&!tracking){
-                Matrix.rotateM(root,0,(float)Math.sin(t*.38f)*1.65f,0f,0f,1f);
-                Matrix.rotateM(root,0,(float)Math.sin(t*.26f)*1.4f,0f,1f,0f);
-            }
             float vertical=reverseVertical?-easedPitch:easedPitch;
-            if(useHead){
-                Matrix.rotateM(root,0,-easedRoll*(imported?.20f:.75f),0f,0f,1f);
-                if(!imported){
+            boolean still=editingRig||neutral;
+            if(imported){
+                // Fit the true bounding box in both axes. Preserve aspect ratio even
+                // for a bust selected after a full-body character. No breathing of the root.
+                float halfW=.5f*viewportW,halfH=.5f*viewportH;
+                float zoom=neutral?1f:calibrationZoom;
+                customScale=.90f*Math.min(viewportW/faceWidth,viewportH/faceHeight)*zoom;
+                float far=Math.max(2f,customScale*(maxPZ-minPZ+faceWidth+faceHeight)*2f);
+                Matrix.orthoM(ortho,0,-halfW,halfW,-halfH,halfH,-far,far);
+                Matrix.setIdentityM(view,0);
+                if(!neutral)Matrix.translateM(root,0,calibrationPanX*viewportW,-calibrationPanY*viewportH,0f);
+                if(neutral)jawOpen=round=wide=0f;
+            }else{
+                Matrix.setLookAtM(view,0,0f,0f,3.7f,0f,-.13f,0f,0f,1f,0f);
+                if(calibrationZoom>1f||calibrationPanX!=0f||calibrationPanY!=0f){
+                    float worldHeight=3.7f*2f*.4452287f;
+                    float ratio=Math.max(.1f,getWidth()/(float)Math.max(1,getHeight()));
+                    Matrix.translateM(root,0,calibrationPanX*worldHeight*ratio,-calibrationPanY*worldHeight,0f);
+                    Matrix.scaleM(root,0,calibrationZoom,calibrationZoom,calibrationZoom);
+                }
+                if(!still)Matrix.translateM(root,0,(easedX-.5f)*.34f,(.5f-easedY)*.23f,0f);
+                if(useHead&&!still){
+                    Matrix.rotateM(root,0,-easedRoll*.75f,0f,0f,1f);
                     Matrix.rotateM(root,0,-easedYaw*27f,0f,1f,0f);
                     Matrix.rotateM(root,0,-vertical*20f,1f,0f,0f);
                 }
@@ -409,7 +519,7 @@ public final class Alien3DView extends GLSurfaceView {
             float basisW=imported?faceWidth:classicAlpha?.90f:1.46f;
             float basisH=imported?faceHeight:1.50f;
             GLES20.glUniform4f(faceLoc,imported?centerX:0f,imported?faceMinY:-.64f,basisW,basisH);
-            GLES20.glUniform1f(frontZLoc,centerZ);
+            if(neutral)tracking=false;
             if(tracking)round=Math.max(round,unit(rounded));
             GLES20.glUniform4f(detailLoc,tracking?cheekLeft:0f,tracking?cheekRight:0f,round,wide*(1f-round));
             if(cal!=null){
@@ -425,6 +535,18 @@ public final class Alien3DView extends GLSurfaceView {
                 mo[0]+=points[4]-.50f;mo[1]+=points[5]-.54f;
                 radius=points[6];
             }
+            boolean valid=imported&&!neutral&&cal!=null&&cal.hasRig()&&
+                ModelRig.plausible(le[0],le[1],re[0],re[1],mo[0],mo[1],aspect);
+            float distance=valid?(re[0]-le[0])*faceWidth:1f;
+            if(valid&&(depthOwner!=cal||depthRevision!=cal.pointRevision)){
+                depthOwner=cal;depthRevision=cal.pointRevision;
+                surfaceDepth=depthMap.median(mo[0],mo[1],.26f*distance/faceWidth,
+                        .14f*distance/faceHeight,maxPZ);
+            }
+            float joint=Math.max(minPZ,surfaceDepth-.85f*distance);
+            float rollRad=useHead&&!still?(float)Math.toRadians(Math.max(-12f,Math.min(12f,-easedRoll*.60f))):0f;
+            GLES20.glUniform1f(frontZLoc,valid?surfaceDepth:centerZ);
+            GLES20.glUniform4f(rigLoc,distance,joint,rollRad,valid?1f:0f);
             GLES20.glUniform4f(eyePointsLoc,le[0],le[1],re[0],re[1]);
             GLES20.glUniform2f(mouthPointLoc,mo[0],mo[1]);
             double angle=Math.toRadians(jawOpen*(classicAlpha?23f:21f));
@@ -433,12 +555,12 @@ public final class Alien3DView extends GLSurfaceView {
             float gazeGain=eyesEnabled?(cal==null?1f:cal.gazeRange/55f):0f;
             GLES20.glUniform2f(gazeLoc,gazeGain*(tracking?gazeX:(float)Math.sin(t*.67f)*.15f),
                 gazeGain*(tracking?gazeY:(float)Math.sin(t*.49f)*.09f));
-            GLES20.glUniform1f(breathLoc,breath);
-            GLES20.glUniform2f(headMotionLoc,imported&&useHead
-                ?(-easedYaw*.40f+(float)Math.sin(t*.24f)*.018f):0f,
-                imported&&useHead?(-vertical*.28f+(float)Math.sin(t*.19f)*.013f):0f);
+
+            // Fade angular movement in the jaw-to-neck band, keep the torso still.
+            boolean moving=valid&&useHead&&!still;
+            GLES20.glUniform2f(headMotionLoc,moving?-easedYaw*.275f:0f,moving?-vertical*.20f:0f);
             GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textureId);
+            int boundTexture=-1;
             GLES20.glUniform1i(texLoc,0);
             for(Mesh mesh:meshes){
                 boolean classic=!imported&&"pluthorien_alpha.glb".equals(activeAsset);
@@ -455,18 +577,31 @@ public final class Alien3DView extends GLSurfaceView {
                 }
                 Matrix.multiplyMM(tmp,0,root,0,local,0);
                 Matrix.multiplyMM(vm,0,view,0,tmp,0);
-                Matrix.multiplyMM(mvp,0,projection,0,vm,0);
+                Matrix.multiplyMM(mvp,0,imported?ortho:projection,0,vm,0);
                 GLES20.glUniformMatrix4fv(mvpLoc,1,false,mvp,0);
                 GLES20.glUniform4fv(baseLoc,1,mesh.color,0);
+                if(boundTexture!=mesh.texture){
+                    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,mesh.texture);
+                    boundTexture=mesh.texture;
+                }
+                GLES20.glUniform1f(cutoffLoc,mesh.cutoff);
                 GLES20.glUniform1f(useTexLoc,mesh.textured?1f:0f);
+                if(mesh.colors!=null){
+                    mesh.colors.position(0);
+                    GLES20.glEnableVertexAttribArray(tintLoc);
+                    GLES20.glVertexAttribPointer(tintLoc,4,GLES20.GL_FLOAT,false,0,mesh.colors);
+                }else{
+                    GLES20.glDisableVertexAttribArray(tintLoc);
+                    GLES20.glVertexAttrib4f(tintLoc,1f,1f,1f,1f);
+                }
                 boolean face=imported||mesh.facial;
-                GLES20.glUniform1f(lipLoc,!imported&&face?jawOpen:0f);
+                GLES20.glUniform1f(lipLoc,face?jawOpen:0f);
                 GLES20.glUniform1f(mouthMorphWeightLoc,mesh.openMorph!=null?jawOpen:0f);
-                GLES20.glUniform2f(blinkMorphWeightLoc,easedBlinkL,easedBlinkR);
-                GLES20.glUniform4f(surfaceLoc,face?1f:0f,!imported||mesh.blinkMorph==null?1f:0f,
-                    classic&&mesh.jaw?-.3166667f/basisH:0f,0f);
-                GLES20.glUniform2f(shapeMaskLoc,imported&&mesh.roundMorph!=null?0f:1f,
-                    imported&&mesh.wideMorph!=null?0f:1f);
+                GLES20.glUniform2f(blinkMorphWeightLoc,neutral?0f:easedBlinkL,neutral?0f:easedBlinkR);
+                GLES20.glUniform4f(surfaceLoc,face?1f:0f,!imported||!nativeBlink?1f:0f,
+                    classic&&mesh.jaw?-.3166667f/basisH:0f,imported&&!nativeMouth?1f:0f);
+                GLES20.glUniform2f(shapeMaskLoc,imported&&nativeRound?0f:1f,
+                    imported&&nativeWide?0f:1f);
                 GLES20.glUniform3f(smileLoc,easedSmileL,easedSmileR,easedSlide);
                 bindMorph(mouthMorphLoc,mesh.openMorph);
                 bindMorph(blinkMorphLoc,mesh.blinkMorph);
@@ -486,12 +621,14 @@ public final class Alien3DView extends GLSurfaceView {
                 mesh.indices.position(0);
                 GLES20.glDrawElements(GLES20.GL_TRIANGLES,mesh.count,GLES20.GL_UNSIGNED_SHORT,mesh.indices);
             }
+            GLES20.glDisableVertexAttribArray(tintLoc);
             GLES20.glDisableVertexAttribArray(positionLoc);
             GLES20.glDisableVertexAttribArray(uvLoc);
             GLES20.glDisableVertexAttribArray(mouthMorphLoc);
             GLES20.glDisableVertexAttribArray(blinkMorphLoc);
             GLES20.glDisableVertexAttribArray(roundMorphLoc);
             GLES20.glDisableVertexAttribArray(wideMorphLoc);
+            if(neutral&&reference==null)recognise(cal,explicitRequest);
         }
         private void bindMorph(int attribute,FloatBuffer buffer){
             if(buffer==null){
@@ -503,125 +640,105 @@ public final class Alien3DView extends GLSurfaceView {
                 GLES20.glVertexAttribPointer(attribute,3,GLES20.GL_FLOAT,false,0,buffer);
             }
         }
+        private String loadError(Throwable error){
+            if(error instanceof OutOfMemoryError)return "GLB trop lourd pour la mémoire disponible";
+            if(error instanceof IllegalArgumentException&&error.getMessage()!=null)return error.getMessage();
+            return "GLB illisible. Vérifie la géométrie et les textures intégrées.";
+        }
         private void readModel() throws Exception {
+            loaded=false;shown=null;attempted=depthOwner=null;
+            loadedRevision=modelRevision;
+            knownVertices=0;nativeMouth=nativeBlink=nativeRound=nativeWide=false;
+            easedYaw=easedPitch=easedRoll=easedBlinkL=easedBlinkR=easedSlide=easedSmileL=easedSmileR=0f;
+            reference=null;
             meshes.clear();
-            if(activeCustomFile==null){centerX=centerY=centerZ=0f;customScale=1f;faceMinY=0f;faceWidth=faceHeight=1f;}
-            if(textureId!=0){
-                int[] ids={textureId};
-                GLES20.glDeleteTextures(1,ids,0);
-                textureId=0;
-            }
-            byte[] bytes;
-            if(activeCustomFile!=null){
-                // Éviter la double copie de tout le GLB importé (jusqu'à 65 Mo).
-                try(FileInputStream in=new FileInputStream(activeCustomFile)){
+            textures.clear(false);
+            File custom=activeCustomFile;
+            boolean imported=custom!=null;
+            centerX=centerY=centerZ=0f;customScale=1f;faceMinY=0f;faceWidth=faceHeight=1f;
+            ByteBuffer source;
+            if(imported){
+                // Le fichier privé reste lisible par pages, sans copie complète sur le tas Java.
+                try(FileInputStream in=new FileInputStream(custom)){
                     long size=in.getChannel().size();
-                    if(size<28||size>65_000_000)throw new IllegalArgumentException("Taille GLB incorrecte");
-                    bytes=new byte[(int)size];
-                    new DataInputStream(in).readFully(bytes);
+                    if(size<36||size>65L*1024*1024)throw GlbData.invalid("taille du fichier");
+                    source=in.getChannel().map(java.nio.channels.FileChannel.MapMode.READ_ONLY,0,size);
                 }
             }else try(InputStream in=context.getAssets().open(activeAsset)){
-                ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] block=new byte[32768];int n;
-                while((n=in.read(block))>=0){out.write(block,0,n);if(out.size()>65_000_000)throw new IllegalArgumentException("GLB supérieur à 65 Mo");}
-                bytes=out.toByteArray();
-            }
-            ByteBuffer file=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
-            if(file.getInt(0)!=0x46546c67||file.getInt(4)!=2)throw new IllegalArgumentException("GLB version incorrecte");
-            int jsonLength=file.getInt(12),binaryHeader=20+jsonLength;
-            if(binaryHeader+8>bytes.length)throw new IllegalArgumentException("GLB incomplet");
-            JSONObject gltf=new JSONObject(new String(bytes,20,jsonLength,"UTF-8"));
-            int dataOffset=binaryHeader+8;
-            JSONArray views=gltf.getJSONArray("bufferViews");
-            JSONArray accessors=gltf.getJSONArray("accessors");
-            JSONArray materials=gltf.optJSONArray("materials");
-            JSONArray nodes=gltf.getJSONArray("nodes");
-            JSONArray originalMeshes=gltf.getJSONArray("meshes");
-            // Decode the actual photo texture embedded in the GLB.
-            JSONArray images=gltf.optJSONArray("images");
-            if(images!=null&&images.length()>0){
-                JSONObject im=images.getJSONObject(0);
-                JSONObject v=views.getJSONObject(im.getInt("bufferView"));
-                int offset=dataOffset+v.optInt("byteOffset",0),length=v.getInt("byteLength");
-                if(offset>=0&&length>0&&offset+length<=bytes.length){
-                    BitmapFactory.Options options=new BitmapFactory.Options();
-                    options.inJustDecodeBounds=true;
-                    BitmapFactory.decodeByteArray(bytes,offset,length,options);
-                    options.inJustDecodeBounds=false;
-                    // 4096x2048 d'origine ramené à 2048x1024 pour réduire la mémoire GPU.
-                    options.inSampleSize=1;
-                    while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>2048)
-                        options.inSampleSize*=2;
-                    Bitmap bitmap=BitmapFactory.decodeByteArray(bytes,offset,length,options);
-                    if(bitmap!=null){
-                        int[] names=new int[1];GLES20.glGenTextures(1,names,0);textureId=names[0];
-                        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D,textureId);
-                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MIN_FILTER,GLES20.GL_LINEAR);
-                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_MAG_FILTER,GLES20.GL_LINEAR);
-                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_S,GLES20.GL_CLAMP_TO_EDGE);
-                        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D,GLES20.GL_TEXTURE_WRAP_T,GLES20.GL_CLAMP_TO_EDGE);
-                        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D,0,bitmap,0);
-                        bitmap.recycle();
-                    }
+                ByteArrayOutputStream out=new ByteArrayOutputStream();
+                byte[] block=new byte[32768];int n;
+                while((n=in.read(block))>=0){
+                    out.write(block,0,n);
+                    if(out.size()>65L*1024*1024)throw GlbData.invalid("taille de la ressource");
                 }
+                source=ByteBuffer.wrap(out.toByteArray());
             }
-            if(activeCustomFile!=null)resetCustomBounds();
-            for(int i=0;i<nodes.length();i++){
+            GlbData data=new GlbData(source);
+            GlbScene scene=new GlbScene(data.json);
+            // Old procedural exports contain discontinuous lip deltas and eyebrow
+            // deltas labelled as blink. Keep their smooth funnel and the source GLB.
+            boolean legacyFace=imported && "CHK Alien Live user GLB mobile animation v1".equals(
+                    data.json.getJSONObject("asset").optString("generator",""));
+            JSONArray nodes=data.json.getJSONArray("nodes");
+            JSONArray originalMeshes=data.json.getJSONArray("meshes");
+            if(imported)resetCustomBounds();
+            int vertexBudget=1200000,indexBudget=6000000,primitiveBudget=1024;
+            int expandedVertices=0;
+            List<Mesh> transparent=new ArrayList<>();
+            for(int i:scene.visible){
                 JSONObject node=nodes.getJSONObject(i);
-                int meshIndex=node.optInt("mesh",-1);
-                if(meshIndex<0)continue;
-                JSONObject glbMesh=originalMeshes.getJSONObject(meshIndex);
+                JSONObject glbMesh=originalMeshes.getJSONObject(node.getInt("mesh"));
                 String name=node.optString("name","");
                 boolean jaw=name.startsWith("Jaw_");
                 boolean volume=name.startsWith("Sculpt_");
                 JSONArray primitives=glbMesh.getJSONArray("primitives");
                 for(int j=0;j<primitives.length();j++){
                     JSONObject primitive=primitives.getJSONObject(j);
+                    int mode=primitive.optInt("mode",4);
+                    if(mode<4||mode>6)continue;
                     JSONObject attrs=primitive.getJSONObject("attributes");
-                    float[] positions=readFloats(file,dataOffset,views,accessors,attrs.getInt("POSITION"),3);
-                    float[] uv=attrs.has("TEXCOORD_0")?readFloats(file,dataOffset,views,accessors,attrs.getInt("TEXCOORD_0"),2):null;
-                    if(primitive.optInt("mode",4)!=4)continue;
-                    int vertexCount=positions.length/3;
-                    int[] indices;
-                    if(primitive.has("indices"))indices=readIndices(file,dataOffset,views,accessors,primitive.getInt("indices"));
-                    else{
-                        indices=new int[vertexCount];
-                        for(int k=0;k<vertexCount;k++)indices[k]=k;
-                    }
-                    JSONObject material=materials==null?null:materials.optJSONObject(primitive.optInt("material",-1));
-                    JSONObject pbr=material==null?null:material.optJSONObject("pbrMetallicRoughness");
-                    JSONArray colors=pbr==null?null:pbr.optJSONArray("baseColorFactor");
-                    float[] color=new float[]{1f,1f,1f,1f};
-                    if(colors!=null)for(int k=0;k<4;k++)color[k]=(float)colors.getDouble(k);
-                    boolean textured=pbr!=null&&pbr.has("baseColorTexture")&&textureId!=0&&uv!=null;
-                    boolean facial=textured&&(jaw||name.startsWith("Head_")||name.startsWith("HeadFront"));
+                    int id=attrs.getInt("POSITION"),vertexCount=data.count(id);
+                    if(vertexCount<3||(vertexBudget-=vertexCount)<0||--primitiveBudget<0)
+                        throw GlbData.invalid("trop de surfaces ou de sommets");
+                    float[] positions=data.read(id,3,vertexCount);
+                    int[] indices=data.triangles(primitive,vertexCount);
+                    if((indexBudget-=indices.length)<0)throw GlbData.invalid("trop de triangles");
+                    GlbMaterial mat=new GlbMaterial(data.json,primitive);
+                    float[] uv=mat.uv(data,attrs,vertexCount);
+                    float[] colors=GlbMaterial.colors(data,attrs,vertexCount);
+                    int texture=textures.bind(data,mat.texture);
+                    boolean facial=texture!=0&&(jaw||name.startsWith("Head_")||name.startsWith("HeadFront"));
                     float[] lipDelta=null,blinkDelta=null,roundDelta=null,wideDelta=null;
-                    if(activeCustomFile!=null||name.startsWith("Head_")){
-                        lipDelta=GlbFaceTargets.read(glbMesh,primitive,true,file,dataOffset,views,accessors,vertexCount);
-                        blinkDelta=GlbFaceTargets.read(glbMesh,primitive,false,file,dataOffset,views,accessors,vertexCount);
+                    if(imported||name.startsWith("Head_")){
+                        if(!legacyFace)lipDelta=GlbFaceTargets.read(glbMesh,primitive,true,data.bin,0,data.views,data.accessors,vertexCount);
+                        if(!legacyFace)blinkDelta=GlbFaceTargets.read(glbMesh,primitive,false,data.bin,0,data.views,data.accessors,vertexCount);
                         roundDelta=GlbFaceTargets.read(glbMesh,primitive,GlbFaceTargets.Shape.ROUND,
-                            file,dataOffset,views,accessors,vertexCount);
+                            data.bin,0,data.views,data.accessors,vertexCount);
                         wideDelta=GlbFaceTargets.read(glbMesh,primitive,GlbFaceTargets.Shape.WIDE,
-                            file,dataOffset,views,accessors,vertexCount);
+                            data.bin,0,data.views,data.accessors,vertexCount);
                     }
-                    if(activeCustomFile!=null){
-                        if(lipDelta==null||blinkDelta==null){
-                            GlbFaceAutoRig.Face auto=GlbFaceAutoRig.fromPositions(positions,faceCalibration);
-                            if(lipDelta==null)lipDelta=auto.mouth;
-                            if(blinkDelta==null)blinkDelta=auto.eyes;
-                        }
-                        updateCustomBounds(positions);
-                    }
-                    for(GlbMeshChunker.Chunk chunk:
-                          GlbMeshChunker.split(positions,uv,indices,lipDelta,blinkDelta,
-                              roundDelta!=null||wideDelta!=null)){
-                        meshes.add(new Mesh(chunk.points,chunk.uv,chunk.indices,color,
-                            jaw,textured,volume,facial,chunk.lip,chunk.blink,
-                            chunk.remap(roundDelta),chunk.remap(wideDelta)));
+                    knownVertices+=vertexCount;
+                    nativeMouth|=lipDelta!=null;nativeBlink|=blinkDelta!=null;
+                    nativeRound|=roundDelta!=null;nativeWide|=wideDelta!=null;
+                    // Les modèles intégrés utilisent déjà leurs pivots historiques dans le shader.
+                    if(imported)scene.apply(data,i,attrs,positions,lipDelta,blinkDelta,roundDelta,wideDelta);
+                    boolean defer=imported&&mat.blend;
+                    for(GlbMeshChunker.Chunk chunk:GlbMeshChunker.split(positions,uv,indices,lipDelta,
+                            blinkDelta,roundDelta!=null||wideDelta!=null||colors!=null)){
+                        if((expandedVertices+=chunk.points.length/3)>1800000)
+                            throw GlbData.invalid("trop de sommets après découpe");
+                        // Les sommets non référencés ne doivent pas affecter le cadrage.
+                        if(imported)updateCustomBounds(chunk.points);
+                        (defer?transparent:meshes).add(new Mesh(chunk.points,chunk.uv,chunk.indices,mat.factor,
+                            jaw,texture,volume,facial,chunk.lip,chunk.blink,chunk.remap(roundDelta),
+                            chunk.remap(wideDelta),chunk.remap(colors,4),imported?mat.cutoff:.001f,defer));
                     }
                 }
             }
-            if(meshes.isEmpty())throw new IllegalArgumentException("Aucune surface triangulaire dans le GLB");
-            if(activeCustomFile!=null)finishCustomBounds();
+            meshes.addAll(transparent);
+            if(meshes.isEmpty())throw GlbData.invalid("aucune surface triangulaire");
+            if(imported)finishCustomBounds();
+            shown=custom;
         }
         private float minPX,maxPX,minPY,maxPY,minPZ,maxPZ;
         private void resetCustomBounds(){
@@ -642,32 +759,47 @@ public final class Alien3DView extends GLSurfaceView {
             faceMinY=minPY;
             faceWidth=Math.max(.001f,maxPX-minPX);
             faceHeight=Math.max(.001f,maxPY-minPY);
-            float extent=Math.max(faceHeight,faceWidth*1.2f);
-            customScale=extent>.001f?Math.min(9f,2.15f/extent):1f;
-        }
-        private float[] readFloats(ByteBuffer source,int base,JSONArray views,JSONArray accessors,int id,int components)throws Exception{
-            JSONObject a=accessors.getJSONObject(id),v=views.getJSONObject(a.getInt("bufferView"));
-            if(a.getInt("componentType")!=5126)throw new IllegalArgumentException("Unsupported float accessor");
-            int count=a.getInt("count"),stride=v.optInt("byteStride",components*4);
-            int offset=base+v.optInt("byteOffset",0)+a.optInt("byteOffset",0);
-            if(count<1||count>600000||offset<0||offset+(long)(count-1)*stride+components*4>source.capacity())throw new IllegalArgumentException("GLB float out of bounds");
-            float[] result=new float[count*components];
-            for(int i=0;i<count;i++)for(int j=0;j<components;j++)result[i*components+j]=source.getFloat(offset+i*stride+j*4);
-            return result;
-        }
-        private int[] readIndices(ByteBuffer source,int base,JSONArray views,JSONArray accessors,int id)throws Exception{
-            JSONObject a=accessors.getJSONObject(id),v=views.getJSONObject(a.getInt("bufferView"));
-            int count=a.getInt("count"),type=a.getInt("componentType"),size=type==5125?4:(type==5123?2:1);
-            int stride=v.optInt("byteStride",size),offset=base+v.optInt("byteOffset",0)+a.optInt("byteOffset",0);
-            if(count<3||count>3000000||offset<0||offset+(long)(count-1)*stride+size>source.capacity())throw new IllegalArgumentException("GLB indices hors limite");
-            int[] result=new int[count];
-            for(int i=0;i<count;i++){
-                int p=offset+i*stride;
-                long value=type==5125?(source.getInt(p)&0xffffffffL):(type==5123?(source.getShort(p)&0xffff):(source.get(p)&255));
-                if(value>Integer.MAX_VALUE)throw new IllegalArgumentException("Index GLB hors limites");
-                result[i]=(int)value;
+            aspect=faceWidth/faceHeight;
+            reference=ModelRig.reference(knownVertices,faceWidth,faceHeight,maxPZ-minPZ);
+            depthMap.clear();
+            for(Mesh mesh:meshes){
+                FloatBuffer xyz=mesh.positions;
+                for(int i=0;i<xyz.limit();i+=3){
+                    depthMap.add((xyz.get(i)-minPX)/faceWidth,(xyz.get(i+1)-minPY)/faceHeight,xyz.get(i+2));
+                }
             }
-            return result;
+        }
+        private void submitRig(FaceCalibration cal,float[] points,boolean explicit){
+            final int revision=cal.pointRevision,model=loadedRevision,request=scannedRequest;
+            post(()->deliver(cal,points,explicit,revision,model,request));
+        }
+        private void deliver(FaceCalibration cal,float[] points,boolean explicit,int revision,int model,int request){
+            if(!framesActive||model!=modelRevision||cal!=faceCalibration||request!=rigRequest
+                    ||revision!=cal.pointRevision||!isShowingCustom(shown))return;
+            if(points!=null&&(explicit||!cal.hasRig())){
+                cal.detected(points);
+                if(!explicit)cal.saveAutoPoints(context);
+                requestRender();
+            }
+            reportRig();
+        }
+        private void recognise(FaceCalibration cal,boolean explicit){
+            final int revision=cal.pointRevision,model=loadedRevision,request=scannedRequest;
+            final int w=viewportW,h=viewportH;
+            final float ratio=aspect;
+            Bitmap image=null;
+            try{
+                if((long)w*h<=5000000L)image=ModelSnapshot.read(w,h);
+            }catch(RuntimeException|OutOfMemoryError unavailable){
+                Log.w("CHK-GLB","Repères manuels disponibles");
+            }
+            if(image==null){
+                post(()->deliver(cal,null,explicit,revision,model,request));
+                return;
+            }
+            final int width=image.getWidth(),height=image.getHeight();
+            ModelLandmarkDetector.detect(image,points->deliver(cal,ModelRig.normalise(points,width,height,ratio),
+                    explicit,revision,model,request));
         }
         private int compile(int shaderType,String source){
             int shader=GLES20.glCreateShader(shaderType);
@@ -688,15 +820,20 @@ public final class Alien3DView extends GLSurfaceView {
         final FloatBuffer positions,uvs;
         final ShortBuffer indices;
         final float[] color;
-        final boolean jaw,textured,volume,facial;
+        final boolean jaw,textured,volume,facial,blend;
+        final FloatBuffer colors;
+        final int texture;
+        final float cutoff;
         final FloatBuffer openMorph,blinkMorph,roundMorph,wideMorph;
         final int count;
-        Mesh(float[] pos,float[] uv,short[] index,float[] rgba,boolean jaw,boolean textured,
-             boolean volume,boolean facial,float[] lipDelta,float[] blinkDelta,float[] round,float[] wide){
+        Mesh(float[] pos,float[] uv,short[] index,float[] rgba,boolean jaw,int texture,
+             boolean volume,boolean facial,float[] lipDelta,float[] blinkDelta,float[] round,float[] wide,
+             float[] colors,float cutoff,boolean blend){
             positions=ByteBuffer.allocateDirect(pos.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();positions.put(pos);positions.position(0);
             if(uv!=null){uvs=ByteBuffer.allocateDirect(uv.length*4).order(ByteOrder.nativeOrder()).asFloatBuffer();uvs.put(uv);uvs.position(0);}else uvs=null;
             indices=ByteBuffer.allocateDirect(index.length*2).order(ByteOrder.nativeOrder()).asShortBuffer();indices.put(index);indices.position(0);
-            count=index.length;color=rgba;this.jaw=jaw;this.textured=textured;this.volume=volume;
+            count=index.length;color=rgba;this.jaw=jaw;this.textured=texture!=0;this.volume=volume;
+            this.texture=texture;this.colors=makeBuffer(colors);this.cutoff=cutoff;this.blend=blend;
             this.facial=facial;
             roundMorph=makeBuffer(round);
             wideMorph=makeBuffer(wide);

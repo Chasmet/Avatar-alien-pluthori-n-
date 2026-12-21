@@ -3,6 +3,7 @@ package fr.chk.alienlive;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -14,11 +15,13 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.GridView;
 import android.widget.ImageView;
@@ -26,7 +29,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -43,8 +51,12 @@ public final class LibraryActivity extends Activity {
     private ImportJob job;
     private final ExecutorService images=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
-    private Bitmap[] thumbs;
-    private boolean[] loading,failed;
+    private List<GlbCollection.Model> models=Collections.emptyList();
+    private final LruCache<String,Bitmap> thumbs=new LruCache<String,Bitmap>(
+            GlbCollection.MAX_MODELS_IN_PREVIEW_CACHE*400*400*4){
+        @Override protected int sizeOf(String key,Bitmap image){return image.getByteCount();}
+    };
+    private final Set<String> loading=new HashSet<>(),failed=new HashSet<>();
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
@@ -52,31 +64,32 @@ public final class LibraryActivity extends Activity {
         scene=getIntent().getBooleanExtra("scenes",false);
         names=scene?AlienData.SCENES:AlienData.NAMES;
         previews=scene?AlienData.BACKGROUNDS:AlienData.PORTRAITS;
-        selected=scene?AlienData.scene(this):AlienData.character(this);
         custom=scene?AlienData.CUSTOM_SCENE:AlienData.CUSTOM_CHARACTER;
         imageFile=AlienData.file(this,scene);
-        activeModel=!scene&&selected==custom?GlbCollection.selected(this):null;
-        thumbs=new Bitmap[names.length];
-        loading=new boolean[names.length];
-        failed=new boolean[names.length];
         ((TextView)findViewById(R.id.title)).setText(scene?"Décors":"Personnages");
         findViewById(R.id.libraryClose).setOnClickListener(v->{if(job==null)finish();});
         Button importButton=findViewById(R.id.importAsset);
-        if(scene)importButton.setText("Importer un décor");
+        if(scene){
+            importButton.setText("Importer un décor");
+            importButton.setBackgroundResource(R.drawable.studio_primary);
+            importButton.setTextColor(color(R.color.studio_bg));
+            ((LinearLayout.LayoutParams)importButton.getLayoutParams()).setMarginStart(0);
+        }
         importButton.setOnClickListener(v->pickImage());
         if(!scene){
             Button importGlb=findViewById(R.id.importGlb);
             Button chooseGlb=findViewById(R.id.chooseGlb);
             importGlb.setVisibility(View.VISIBLE);
             chooseGlb.setVisibility(View.VISIBLE);
-            chooseGlb.setText("Mes GLB ("+GlbCollection.list(this).size()+")");
             importGlb.setOnClickListener(v->pick(REQUEST_GLB));
             chooseGlb.setOnClickListener(v->{if(job==null)showGlbLibrary();});
         }
         grid=findViewById(R.id.gallery);
         grid.setAdapter(new BaseAdapter(){
-            @Override public int getCount(){return names.length;}
-            @Override public Object getItem(int pos){return names[pos];}
+            @Override public int getCount(){return models.size()+names.length;}
+            @Override public Object getItem(int pos){
+                return pos<models.size()?models.get(pos):names[pos-models.size()];
+            }
             @Override public long getItemId(int pos){return pos;}
             @Override public View getView(int pos,View view,ViewGroup parent){
                 Tile tile=view instanceof Tile?(Tile)view:new Tile();
@@ -86,14 +99,45 @@ public final class LibraryActivity extends Activity {
         });
         grid.setOnItemClickListener((p,v,pos,id)->{
             if(job!=null)return;
-            if(pos==custom&&!imageFile.isFile()){pickImage();return;}
-            selectImage(this,scene,pos);
+            if(pos<models.size()){useModel(models.get(pos),false);return;}
+            int preset=pos-models.size();
+            if(preset==custom&&!imageFile.isFile()){pickImage();return;}
+            selectImage(this,scene,preset);
             finish();
         });
-        updateSelection();
-        if(state==null && activeModel==null)grid.setSelection(selected);
+        grid.setOnItemLongClickListener((p,v,pos,id)->{
+            if(job!=null||pos>=models.size())return false;
+            showActions(models.get(pos));
+            return true;
+        });
+        refreshGallery();
+        if(state==null&&models.isEmpty())grid.setSelection(selected);
         job=(ImportJob)getLastNonConfigurationInstance();
         if(job!=null)attachImport();
+    }
+
+    private void refreshGallery(){
+        selected=scene?AlienData.scene(this):AlienData.character(this);
+        if(!scene){
+            models=GlbCollection.list(this);
+            Collections.reverse(models);
+            activeModel=selected==custom?GlbCollection.selected(this):null;
+            Button manage=findViewById(R.id.chooseGlb);
+            manage.setText("Gérer ("+models.size()+")");
+            manage.setContentDescription("Gérer mes GLB, "+models.size()+" modèles");
+        }
+        updateSelection();
+        ((BaseAdapter)grid.getAdapter()).notifyDataSetChanged();
+    }
+
+    private void useModel(GlbCollection.Model model,boolean calibrate){
+        try{
+            GlbCollection.select(this,model.id);
+            if(calibrate)startActivity(new Intent(this,FaceCalibrationActivity.class));
+            finish();
+        }catch(IllegalArgumentException ex){
+            Toast.makeText(this,"Ce modèle est indisponible.",Toast.LENGTH_SHORT).show();
+        }
     }
 
     private static void selectImage(Context context,boolean scene,int position){
@@ -113,13 +157,18 @@ public final class LibraryActivity extends Activity {
     private void updateSelection(){
         TextView active=findViewById(R.id.libraryActive);
         Button toggle=findViewById(R.id.toggleAvatar3D);
+        toggle.setVisibility(View.GONE);
         SharedPreferences prefs=AlienData.prefs(this);
         boolean enabled=prefs.getBoolean("useModel3D",true);
         String label=names[selected];
         if(activeModel!=null)label=activeModel.name+(enabled?" · GLB":" · 3D désactivée");
         else if(!scene)label+=is3D(selected)?" · 3D":" · 2D";
         active.setText(label);
-        if(!scene&&selected>0&&selected<AlienData.MODEL_FILES.length&&enabled
+        if(activeModel!=null){
+            toggle.setVisibility(View.VISIBLE);
+            toggle.setText("Calibrer");
+            toggle.setOnClickListener(v->{if(job==null)useModel(activeModel,true);});
+        }else if(!scene&&selected>0&&selected<AlienData.MODEL_FILES.length&&enabled
                 &&!prefs.getBoolean("experimental3D",false)){
             toggle.setVisibility(View.VISIBLE);
             toggle.setText(is3D(selected)?"Passer en 2D":"Passer en 3D");
@@ -143,7 +192,7 @@ public final class LibraryActivity extends Activity {
     private final class Tile extends LinearLayout {
         final ImageView photo;
         final TextView chip,name,placeholder;
-        int position;
+        String key;
         Tile(){
             super(LibraryActivity.this);
             setOrientation(VERTICAL);
@@ -176,56 +225,80 @@ public final class LibraryActivity extends Activity {
             addView(name,new LinearLayout.LayoutParams(-1,-2));
         }
         void bind(int pos){
-            position=pos;
-            boolean empty=pos==custom&&!imageFile.isFile();
-            boolean current=pos==selected&&activeModel==null&&!empty;
+            int preset=pos-models.size();
+            GlbCollection.Model model=preset<0?models.get(pos):null;
+            boolean glb=model!=null;
+            boolean empty=preset==custom&&!imageFile.isFile();
+            boolean current=glb?activeModel!=null&&model.id.equals(activeModel.id)
+                :preset==selected&&activeModel==null&&!empty;
             int accent=color(R.color.studio_accent),text=color(R.color.studio_text);
             GradientDrawable bg=shape(color(R.color.studio_surface),15);
             bg.setStroke(dp(current?2:1),current?accent:color(R.color.studio_edge));
             setBackground(bg);
-            name.setText(empty?(scene?"Ajouter un décor":"Ajouter un portrait"):names[pos]);
+            name.setText(glb?model.name:empty?(scene?"Ajouter un décor":"Ajouter un portrait"):names[preset]);
             name.setTextColor(current?accent:text);
-            String type=scene?"":is3D(pos)?"3D":"2D";
+            String type=glb?"GLB":scene?"":is3D(preset)?"3D":"2D";
             chip.setText(current?(scene?"Actif":"Actif · "+type):type);
             chip.setVisibility(empty||(!current&&scene)?GONE:VISIBLE);
-            chip.setTextColor(current?color(R.color.studio_bg):text);
+            chip.setTextColor(current?color(R.color.studio_bg):glb?accent:text);
             chip.setBackground(shape(current?accent:0xDE090D17,9));
-            photo.setImageBitmap(thumbs[pos]);
-            placeholder.setText(empty?"+":failed[pos]?"Aperçu indisponible":thumbs[pos]==null?"…":"");
-            if(!empty&&!failed[pos]&&thumbs[pos]==null&&!loading[pos])loadPreview(pos);
+            key=glb?model.id:"preset-"+preset;
+            Bitmap image=thumbs.get(key);
+            showPreview(image,glb,empty);
+            setContentDescription(name.getText()+(empty?"":" · "+chip.getText())+
+                (glb?". Ouvrir. Appui long pour gérer.":""));
+            if(!empty&&image==null&&!failed.contains(key)&&loading.add(key))
+                loadPreview(key,model,preset);
+        }
+        void showPreview(Bitmap image,boolean glb,boolean empty){
+            if(glb&&image==null){
+                photo.setScaleType(ImageView.ScaleType.CENTER);
+                photo.setImageResource(R.drawable.ic_glb_cube);
+                placeholder.setGravity(Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+                placeholder.setPadding(dp(6),0,dp(6),dp(10));
+                placeholder.setTextSize(13);
+                placeholder.setText("Ouvrir en 3D");
+            }else{
+                photo.setScaleType(glb?ImageView.ScaleType.FIT_CENTER:ImageView.ScaleType.CENTER_CROP);
+                photo.setImageBitmap(image);
+                placeholder.setGravity(Gravity.CENTER);
+                placeholder.setPadding(0,0,0,0);
+                placeholder.setTextSize(15);
+                placeholder.setText(empty?"+":image!=null?"":failed.contains(key)?"Aperçu indisponible":"…");
+            }
         }
     }
 
-    /** Un seul décodage réduit par vignette, hors du fil de l’interface. */
-    private void loadPreview(int pos){
-        loading[pos]=true;
+    /** Le cache et les retours asynchrones sont indexés par identifiant, jamais par position. */
+    private void loadPreview(String key,GlbCollection.Model model,int preset){
         int edge=Math.min(560,dp(190));
         images.execute(()->{
             Bitmap result=null;
             try{
-                BitmapFactory.Options options=new BitmapFactory.Options();
-                options.inJustDecodeBounds=true;
-                options.inScaled=false;
-                decodePreview(pos,options);
-                options.inJustDecodeBounds=false;
-                options.inSampleSize=1;
-                while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>edge*1.5f)
-                    options.inSampleSize*=2;
-                result=decodePreview(pos,options);
+                if(model!=null){
+                    File file=GlbThumbnail.file(model.file);
+                    if(file.isFile())result=BitmapFactory.decodeFile(file.getPath());
+                }else{
+                    BitmapFactory.Options options=new BitmapFactory.Options();
+                    options.inJustDecodeBounds=true;
+                    options.inScaled=false;
+                    decodePreview(preset,options);
+                    options.inJustDecodeBounds=false;
+                    options.inSampleSize=1;
+                    while(Math.max(options.outWidth,options.outHeight)/options.inSampleSize>edge*1.5f)
+                        options.inSampleSize*=2;
+                    result=decodePreview(preset,options);
+                }
             }catch(RuntimeException ignored){/* Le nom reste disponible pour la sélection. */}
             Bitmap ready=result;
             ui.post(()->{
                 if(isDestroyed()||isFinishing())return;
-                loading[pos]=false;
-                failed[pos]=ready==null;
-                thumbs[pos]=ready;
+                loading.remove(key);
+                if(ready==null)failed.add(key);else thumbs.put(key,ready);
                 for(int i=0;i<grid.getChildCount();i++){
                     View child=grid.getChildAt(i);
-                    if(child instanceof Tile && ((Tile)child).position==pos){
-                        Tile tile=(Tile)child;
-                        tile.photo.setImageBitmap(ready);
-                        tile.placeholder.setText(ready==null?"Aperçu indisponible":"");
-                    }
+                    if(child instanceof Tile&&key.equals(((Tile)child).key))
+                        ((Tile)child).showPreview(ready,model!=null,false);
                 }
             });
         });
@@ -246,71 +319,115 @@ public final class LibraryActivity extends Activity {
         if(job!=null)return;
         Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
         intent.setType(request==REQUEST_GLB?"*/*":"image/*");
+        if(request==REQUEST_GLB)intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
         try{startActivityForResult(intent,request);}
         catch(ActivityNotFoundException|SecurityException e){
             Toast.makeText(this,"Le sélecteur de fichiers est indisponible.",Toast.LENGTH_LONG).show();
         }
     }
+    static List<Uri> pickedUris(Intent intent,boolean multiple){
+        LinkedHashSet<Uri> unique=new LinkedHashSet<>();
+        if(intent.getData()!=null)unique.add(intent.getData());
+        ClipData clips=intent.getClipData();
+        if(clips!=null)for(int i=0;i<clips.getItemCount();i++){
+            if(!multiple&&!unique.isEmpty())break;
+            Uri value=clips.getItemAt(i).getUri();
+            if(value!=null)unique.add(value);
+        }
+        return new ArrayList<>(unique);
+    }
     @Override protected void onActivityResult(int request,int result,Intent intent){
         super.onActivityResult(request,result,intent);
         if((request!=REQUEST_GLB&&request!=REQUEST_PICK)||job!=null
-                ||result!=RESULT_OK||intent==null||intent.getData()==null)return;
-        job=new ImportJob(getApplicationContext(),intent.getData(),request==REQUEST_GLB,scene);
+                ||result!=RESULT_OK||intent==null)return;
+        List<Uri> uris=pickedUris(intent,request==REQUEST_GLB);
+        if(uris.isEmpty()){
+            Toast.makeText(this,"Aucun fichier accessible.",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        job=new ImportJob(getApplicationContext(),uris,request==REQUEST_GLB,scene);
         attachImport();
         new Thread(job,"chk-local-import").start();
     }
     private void attachImport(){
         findViewById(R.id.libraryProgress).setVisibility(View.VISIBLE);
         ((TextView)findViewById(R.id.libraryProgressText)).setText(job.glb?
-            "Vérification du modèle 3D…":"Préparation de l’image…");
+            "Vérification des modèles 3D…":"Préparation de l’image…");
         job.owner=this;
         if(job.done)completeImport();
     }
     private void completeImport(){
-        if(isDestroyed()||isFinishing())return;
+        if(isDestroyed()||isFinishing()||job==null)return;
         ImportJob finished=job;
         finished.owner=null;
         job=null;
         findViewById(R.id.libraryProgress).setVisibility(View.GONE);
-        if(finished.error!=null){
-            new AlertDialog.Builder(this).setTitle(finished.glb?"Import GLB impossible":"Import de l’image impossible")
-                .setMessage(finished.error).setPositiveButton("Fermer",null).show();
+        if(finished.batch()&&finished.added>0){
+            refreshGallery();
+            grid.setSelection(0);
+        }
+        if(!finished.errors.isEmpty()){
+            String title=finished.batch()?finished.summary()
+                :finished.glb?"Import GLB impossible":"Import de l’image impossible";
+            new AlertDialog.Builder(this).setTitle(title)
+                .setMessage(TextUtils.join("\n\n",finished.errors)).setPositiveButton("Fermer",null).show();
+        }else if(finished.batch()){
+            Toast.makeText(this,finished.summary()+". Choisis une carte pour l’afficher.",Toast.LENGTH_LONG).show();
         }else{
             Toast.makeText(this,finished.message,Toast.LENGTH_SHORT).show();
             finish();
         }
     }
-    // La copie survit à la rotation sans garder la fenêtre précédente ni importer deux fois.
+    // Une seule copie à la fois. Un échec ne retire ni les imports réussis ni le personnage actif.
     private static final class ImportJob implements Runnable {
         final Context context;
-        final Uri uri;
+        final List<Uri> uris;
         final boolean glb,scene;
+        final Handler main=new Handler(Looper.getMainLooper());
+        final List<String> errors=new ArrayList<>();
         LibraryActivity owner;
         boolean done;
-        String error,message;
-        ImportJob(Context context,Uri uri,boolean glb,boolean scene){
-            this.context=context;this.uri=uri;this.glb=glb;this.scene=scene;
+        String message;
+        int added;
+        ImportJob(Context context,List<Uri> uris,boolean glb,boolean scene){
+            this.context=context;this.uris=uris;this.glb=glb;this.scene=scene;
         }
+        boolean batch(){return glb&&uris.size()>1;}
+        String summary(){return added+" GLB "+(added>1?"importés":"importé")+" sur "+uris.size();}
         @Override public void run(){
-            try{
-                if(glb){
-                    GlbCollection.Model item=GlbCollection.importFile(context,uri);
-                    message=item.name+" ajouté à la scène";
-                }else{
-                    AssetImporter.save(context,uri,scene);
-                    selectImage(context,scene,scene?AlienData.CUSTOM_SCENE:AlienData.CUSTOM_CHARACTER);
-                    message=scene?"Décor appliqué":"Portrait appliqué";
+            for(int i=0;i<uris.size();i++){
+                Uri uri=uris.get(i);
+                String title="Fichier "+(i+1);
+                try{
+                    if(glb){
+                        title=GlbCollection.displayName(context,uri);
+                        String progress="GLB "+(i+1)+" / "+uris.size()+"\n"+title;
+                        main.post(()->{
+                            if(owner!=null)((TextView)owner.findViewById(R.id.libraryProgressText)).setText(progress);
+                        });
+                        GlbCollection.Model item=GlbCollection.importFile(context,uri,title,!batch());
+                        message=item.name+" ajouté à la scène";
+                    }else{
+                        AssetImporter.save(context,uri,scene);
+                        selectImage(context,scene,scene?AlienData.CUSTOM_SCENE:AlienData.CUSTOM_CHARACTER);
+                        message=scene?"Décor appliqué":"Portrait appliqué";
+                    }
+                    added++;
+                }catch(Exception e){
+                    String error=TextUtils.isEmpty(e.getMessage())?"Ce fichier est illisible.":e.getMessage();
+                    if(e instanceof java.io.IOException||e instanceof SecurityException)
+                        error="Copie impossible. Vérifie l’accès au fichier et l’espace disponible.";
+                    errors.add((glb?title+"\n":"")+error);
                 }
-            }catch(Exception e){
-                error=TextUtils.isEmpty(e.getMessage())?"Ce fichier est illisible. Essaie un autre fichier.":e.getMessage();
             }
-            new Handler(Looper.getMainLooper()).post(()->{
+            main.post(()->{
                 done=true;
                 if(owner!=null)owner.completeImport();
             });
         }
     }
+    @Override public void onBackPressed(){if(job==null)super.onBackPressed();}
     @Override public Object onRetainNonConfigurationInstance(){
         if(job!=null&&job.owner==this)job.owner=null;
         return job;
@@ -321,51 +438,60 @@ public final class LibraryActivity extends Activity {
         ui.removeCallbacksAndMessages(null);
         super.onDestroy();
     }
-
     private void showGlbLibrary(){
-        List<GlbCollection.Model> models=GlbCollection.list(this);
         if(models.isEmpty()){
-            new AlertDialog.Builder(this).setTitle("Mes modèles 3D")
-                .setMessage("Ajoute un fichier GLB de 65 Mo maximum. Les modèles sans expressions faciales auront une animation simplifiée.")
-                .setPositiveButton("Importer un GLB",(d,w)->pick(REQUEST_GLB))
+            new AlertDialog.Builder(this).setTitle("Mes modèles GLB")
+                .setMessage("Choisis un ou plusieurs GLB de 65 Mo maximum chacun. Les modèles apparaîtront en premier dans Personnages.")
+                .setPositiveButton("Importer",(d,w)->pick(REQUEST_GLB))
                 .setNegativeButton("Annuler",null).show();
             return;
         }
         String[] titles=new String[models.size()];
-        int current=-1;
         for(int i=0;i<models.size();i++){
-            GlbCollection.Model model=models.get(i);
-            titles[i]=model.name;
-            if(activeModel!=null&&activeModel.id.equals(model.id))current=i;
+            GlbCollection.Model item=models.get(i);
+            titles[i]=item.name+(activeModel!=null&&activeModel.id.equals(item.id)?" · Actif":"");
         }
-        new AlertDialog.Builder(this).setTitle("Mes modèles 3D")
-            .setSingleChoiceItems(titles,current,(d,position)->{
-                d.dismiss();
-                try{GlbCollection.select(this,models.get(position).id);finish();}
-                catch(IllegalArgumentException ex){
-                    Toast.makeText(this,"Ce modèle est indisponible.",Toast.LENGTH_SHORT).show();
-                }
-            })
-            .setNeutralButton("Retirer un modèle",(d,w)->showGlbDeletion(models))
-            .setNegativeButton("Annuler",null).show();
+        new AlertDialog.Builder(this).setTitle("Gérer mes GLB")
+            .setItems(titles,(d,position)->showActions(models.get(position)))
+            .setPositiveButton("Importer",(d,w)->pick(REQUEST_GLB))
+            .setNegativeButton("Fermer",null).show();
     }
-    private void showGlbDeletion(List<GlbCollection.Model> models){
-        String[] titles=new String[models.size()];
-        for(int i=0;i<models.size();i++)titles[i]=models.get(i).name;
-        new AlertDialog.Builder(this).setTitle("Quel modèle retirer ?")
-            .setItems(titles,(d,position)->{
-                GlbCollection.Model item=models.get(position);
-                new AlertDialog.Builder(this).setTitle("Retirer "+item.name+" ?")
-                    .setMessage("Seule la copie de ce modèle dans Pluthor sera supprimée.")
-                    .setPositiveButton("Retirer",(confirm,w)->{
-                        // Ne pas revenir à Alpha en supprimant un ancien GLB alors qu’un autre avatar est actif.
-                        SharedPreferences prefs=AlienData.prefs(this);
-                        if(selected!=custom&&item.id.equals(prefs.getString(ACTIVE_GLB,"")))
-                            prefs.edit().remove(ACTIVE_GLB).apply();
-                        GlbCollection.delete(this,item.id);
-                        Toast.makeText(this,"Modèle retiré",Toast.LENGTH_SHORT).show();
-                        finish();
-                    }).setNegativeButton("Annuler",null).show();
+    private void showActions(GlbCollection.Model item){
+        new AlertDialog.Builder(this).setTitle(item.name)
+            .setItems(new String[]{"Afficher sur la scène","Calibrer ce modèle","Renommer","Retirer de Pluthor"},
+                (d,which)->{
+                    if(which<2)useModel(item,which==1);
+                    else if(which==2)rename(item);
+                    else showGlbDeletion(item);
+                })
+            .setNegativeButton("Fermer",null).show();
+    }
+    private void rename(GlbCollection.Model item){
+        EditText value=new EditText(this);
+        value.setSingleLine(true);
+        value.setText(item.name);
+        value.selectAll();
+        FrameLayout wrap=new FrameLayout(this);
+        wrap.setPadding(dp(20),dp(10),dp(20),0);
+        wrap.addView(value);
+        new AlertDialog.Builder(this).setTitle("Renommer ce GLB").setView(wrap)
+            .setPositiveButton("Enregistrer",(d,w)->{
+                try{
+                    GlbCollection.rename(this,item.id,value.getText().toString());
+                    refreshGallery();
+                }catch(Exception ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
+            }).setNegativeButton("Annuler",null).show();
+    }
+    private void showGlbDeletion(GlbCollection.Model item){
+        new AlertDialog.Builder(this).setTitle("Retirer "+item.name+" ?")
+            .setMessage("Seule la copie de ce modèle dans Pluthor sera supprimée.")
+            .setPositiveButton("Retirer",(d,w)->{
+                try{
+                    GlbCollection.delete(this,item.id);
+                    thumbs.remove(item.id);
+                    refreshGallery();
+                    Toast.makeText(this,"Modèle retiré",Toast.LENGTH_SHORT).show();
+                }catch(IllegalStateException ex){Toast.makeText(this,ex.getMessage(),Toast.LENGTH_LONG).show();}
             }).setNegativeButton("Annuler",null).show();
     }
 }

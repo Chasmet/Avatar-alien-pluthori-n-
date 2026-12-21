@@ -18,10 +18,18 @@ for item in ('REQUEST_GLB','ACTION_OPEN_DOCUMENT','GlbCollection.importFile',
 for item in ('MAX_BYTES','MAX_MODELS','verify(staging)','putString(INDEX',
              'selected(Context c)','putInt("character",AlienData.CUSTOM_CHARACTER)'):
     assert item in store,item
-for item in ('setCustomModel','FileInputStream(activeCustomFile)','GlbMeshChunker.split',
-             'GlbFaceAutoRig.fromPositions','importedLoc','easedBlink',
-             'customScale','inSampleSize'):
+for item in ('setCustomModel','FileInputStream(custom)','GlbMeshChunker.split',
+             'ModelRig.reference','depthMap.median','nativeMouth','ModelSnapshot.read','importedLoc','easedBlink',
+             'customScale','GlbData','scene.apply','GlbMaterial','textures.bind','aTint'):
     assert item in glb,item
+for name, checks in {
+    "GlbTextures":("inSampleSize","GL_MAX_TEXTURE_SIZE","GlbMaterial.source"),
+    "GlbScene":("Matrix.multiplyMM","inverseBindMatrices","translation"),
+    "GlbData":("bufferLength","sparse","triangles"),
+    "GlbMaterial":("COLOR_0","KHR_texture_transform","EXT_texture_webp")
+}.items():
+    source=(p/(name+".java")).read_text()
+    for item in checks:assert item in source,(name,item)
 for item in ('GlbCollection.selected','setCustomModel(imported.file)'):
     assert item in main,item
 assert 'drawAncientTempleEnergy' in weather

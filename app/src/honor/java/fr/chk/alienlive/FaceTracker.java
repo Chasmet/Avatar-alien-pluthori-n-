@@ -60,7 +60,8 @@ public final class FaceTracker {
     private HandlerThread cameraThread;
     private Handler cameraHandler;
     private int rotation=90;
-    private volatile int intervalMs=29;
+    private volatile int intervalMs=25;
+    private boolean continuousFocus,autoBanding;
 
     private volatile int generation;
 
@@ -78,8 +79,11 @@ public final class FaceTracker {
         final ContourExpressions contours=new ContourExpressions();
         com.google.mlkit.vision.face.FaceDetector fallback;
         MediaPipeTracker mobile;
-        boolean preferMobile, announced;
-        long lastFound;
+        final FaceContinuity filter=new FaceContinuity();
+        boolean preferMobile, announced, centered, reportedMissing;
+        String activeEngine="";
+        long lastFound,firstMissing,probeAt,failedFallbackUntil;
+        int misses;
         Pipeline(int id){
             this.id=id;
             preferMobile=Build.VERSION.SDK_INT>=24 && AlienData.prefs(context).getBoolean("mediaPipeFace",true);
@@ -88,87 +92,132 @@ public final class FaceTracker {
             ui.post(()->{if(!stopped && generation==id)update.run();});
         }
         void process(Image img,long now) throws Exception {
-            if(preferMobile){
+            if(preferMobile && now>=probeAt){
                 try{
-                    if(mobile==null){
-                        mobile=new MediaPipeTracker(context);
-                        publish(()->listener.onEngine("MediaPipe"));
+                    if(mobile==null)mobile=new MediaPipeTracker(context);
+                    FaceContinuity.Sample f=mobile.detect(img,rotation,now,centered);
+                    if(dispatch(f,now,true)){
+                        misses=0;
+                        if(centered && (f.span>.46f || Math.abs(f.x-.5f)>.19f ||
+                                Math.abs(f.y-.5f)>.20f))centered=false;
+                        return;
                     }
-                    MediaPipeTracker.Frame f=mobile.detect(img,rotation,now);
-                    if(f==null){missing(now);return;}
-                    publish(()->{
-                        listener.onFrameTime(now);
-                        listener.onLipWidth(f.wide);
-                        listener.onExpression(clampAngle(f.yaw,36f),clampAngle(f.pitch,28f),f.blinkLeft,f.blinkRight);
-                        listener.onGaze(f.gazeX,f.gazeY);
-                        listener.onPose(clamp(f.x),clamp(f.y),f.roll,f.mouth);
-                        listener.onCheeksAndLips(f.cheekLeft,f.cheekRight,f.rounded,true);
-                        listener.onLipCorners(f.smileLeft,f.smileRight,f.slide);
-                        listener.onFacialMeasurements(1f-f.blinkLeft,1f-f.blinkRight,f.mouth,f.smile);
-                    });
-                    found(now,"MediaPipe");
-                    return;
+                    // Search both the wide and the enlarged view. Change only
+                    // after multiple misses so a single blink cannot force a crop.
+                    if(++misses%2==0)centered=!centered;
+                    if(misses<3 && !"ML Kit".equals(activeEngine)){
+                        missing(now);
+                        return;
+                    }
+                    // While ML Kit is tracking, probe MediaPipe periodically,
+                    // rather than paying for two full detectors on every frame.
+                    probeAt=now+("ML Kit".equals(activeEngine)?260L:105L);
                 }catch(RuntimeException | LinkageError error){
                     Log.w("CHK-Face","MediaPipe indisponible, passage au suivi local ML Kit",error);
                     preferMobile=false;
                     if(mobile!=null){mobile.close();mobile=null;}
-                    publish(()->listener.onGaze(0f,0f));
-                    announced=false;
                 }
             }
+            if(now<failedFallbackUntil){missing(now);return;}
+            try{
+                if(!dispatch(mlKit(img,now),now,false))missing(now);
+            }catch(Exception e){
+                failedFallbackUntil=now+850L;
+                probeAt=0L;
+                throw e;
+            }
+        }
+
+        FaceContinuity.Sample mlKit(Image img,long now) throws Exception {
             if(fallback==null){
                 FaceDetectorOptions opts=new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
                     .setContourMode(FaceDetectorOptions.CONTOUR_MODE_ALL)
                     .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
                     .setClassificationMode(FaceDetectorOptions.CLASSIFICATION_MODE_ALL)
-                    .setMinFaceSize(.14f).build();
+                    .setMinFaceSize(.09f).build();
                 fallback=FaceDetection.getClient(opts);
-                publish(()->listener.onEngine("ML Kit"));
             }
             List<Face> faces=Tasks.await(fallback.process(InputImage.fromMediaImage(img,rotation)));
-            if(faces.isEmpty()){missing(now);return;}
-            Face f=faces.get(0);
-            Rect bounds=f.getBoundingBox();
             boolean rotate=rotation==90||rotation==270;
-            float px=clamp(1f-bounds.exactCenterX()/(rotate?img.getHeight():img.getWidth()));
-            float py=clamp(bounds.exactCenterY()/(rotate?img.getWidth():img.getHeight()));
-            float yaw=f.getHeadEulerAngleY(),pitch=f.getHeadEulerAngleX(),roll=-f.getHeadEulerAngleZ();
+            float w=rotate?img.getHeight():img.getWidth(),h=rotate?img.getWidth():img.getHeight();
+            Face f=null;
+            float best=Float.POSITIVE_INFINITY;
+            for(Face item:faces){
+                Rect b=item.getBoundingBox();
+                float cost=filter.candidate(1f-b.exactCenterX()/w,b.exactCenterY()/h,b.width()/w,now);
+                if(cost<best){best=cost;f=item;}
+            }
+            if(f==null)return null;
+            Rect bounds=f.getBoundingBox();
+            FaceContinuity.Sample frame=new FaceContinuity.Sample();
+            frame.x=clamp(1f-bounds.exactCenterX()/w);
+            frame.y=clamp(bounds.exactCenterY()/h);
+            frame.span=bounds.width()/w;
+            frame.yaw=f.getHeadEulerAngleY();
+            frame.pitch=f.getHeadEulerAngleX();
+            frame.roll=-f.getHeadEulerAngleZ();
             Float probability=f.getSmilingProbability();
-            float smile=probability==null?-1f:clamp(probability);
+            float smile=probability==null?0f:clamp(probability);
             contours.update(points(f,FaceContour.LEFT_EYE),points(f,FaceContour.RIGHT_EYE),
                 points(f,FaceContour.UPPER_LIP_BOTTOM),points(f,FaceContour.LOWER_LIP_TOP),
                 points(f,FaceContour.LEFT_CHEEK),points(f,FaceContour.RIGHT_CHEEK),points(f,FaceContour.NOSE_BOTTOM),
-                f.getLeftEyeOpenProbability(),f.getRightEyeOpenProbability(),yaw,pitch,smile,now);
-            float l=contours.eyeLeft,r=contours.eyeRight,mouth=contours.mouth;
-            float cl=contours.cheekLeft,cr=contours.cheekRight,round=contours.rounded;
-            boolean lips=contours.lipContours;
-            publish(()->{
-                listener.onFrameTime(now);
-                listener.onLipWidth(0f);
-                listener.onExpression(clampAngle(yaw,36f),clampAngle(pitch,28f),eyeClosed(l),eyeClosed(r));
-                listener.onPose(px,py,roll,mouth);
-                listener.onCheeksAndLips(cl,cr,round,lips);
-                listener.onLipCorners(Math.max(0f,smile),Math.max(0f,smile),0f);
-                listener.onFacialMeasurements(l,r,mouth,smile);
-            });
-            found(now,"ML Kit");
+                f.getLeftEyeOpenProbability(),f.getRightEyeOpenProbability(),frame.yaw,frame.pitch,smile,now);
+            frame.blinkLeft=eyeClosed(contours.eyeLeft);
+            frame.blinkRight=eyeClosed(contours.eyeRight);
+            frame.leftKnown=contours.eyeLeft>=0f;
+            frame.rightKnown=contours.eyeRight>=0f;
+            frame.mouth=contours.mouth;
+            frame.cheekLeft=contours.cheekLeft;
+            frame.cheekRight=contours.cheekRight;
+            frame.rounded=contours.rounded;
+            frame.lips=contours.lipContours;
+            frame.smileLeft=frame.smileRight=frame.smile=smile;
+            return frame;
         }
-        void found(long now,String engine){
+
+        boolean dispatch(FaceContinuity.Sample input,long now,boolean mobileEngine){
+            // A cold model load may outlive the camera frame it was given.
+            if(input==null || SystemClock.uptimeMillis()-now>350L)return false;
+            FaceContinuity.Sample f=filter.accept(input,now,mobileEngine);
+            if(f==null)return false;
+            String engine=mobileEngine?"MediaPipe":"ML Kit";
+            boolean announce=!announced || !engine.equals(activeEngine);
             lastFound=now;
-            if(!announced){
-                announced=true;
-                publish(()->listener.onStatus("Visage suivi • "+engine));
-            }
+            firstMissing=0L;
+            reportedMissing=false;
+            activeEngine=engine;
+            announced=true;
+            publish(()->{
+                if(announce){
+                    listener.onEngine(engine);
+                    listener.onStatus("Visage suivi • "+engine);
+                }
+                listener.onFrameTime(now);
+                listener.onLipWidth(f.wide);
+                listener.onExpression(clampAngle(f.yaw,36f),clampAngle(f.pitch,28f),f.blinkLeft,f.blinkRight);
+                listener.onGaze(f.gazeX,f.gazeY);
+                listener.onPose(clamp(f.x),clamp(f.y),f.roll,f.mouth);
+                listener.onCheeksAndLips(f.cheekLeft,f.cheekRight,f.rounded,f.lips);
+                listener.onLipCorners(f.smileLeft,f.smileRight,f.slide);
+                listener.onFacialMeasurements(f.leftKnown?1f-f.blinkLeft:-1f,
+                        f.rightKnown?1f-f.blinkRight:-1f,f.mouth,f.smile);
+            });
+            return true;
         }
+
         void missing(long now){
-            if(announced && now-lastFound>450L){
+            if(firstMissing==0)firstMissing=now;
+            if(!reportedMissing && now-(announced?lastFound:firstMissing)>=450L){
                 announced=false;
+                reportedMissing=true;
+                activeEngine="";
                 contours.reset();
+                filter.reset();
                 publish(()->{
                     listener.onCheeksAndLips(0f,0f,0f,false);
                     listener.onGaze(0f,0f);
-                    listener.onStatus("Visage non détecté : regarde la caméra");
+                    listener.onStatus("Visage non détecté · Place-toi au centre, face à la lumière");
                 });
             }
         }
@@ -177,11 +226,16 @@ public final class FaceTracker {
             if(fallback!=null)fallback.close();
         }
     }
-    public void setSaver(boolean saver) {intervalMs=saver?88:29;}
+    public void setSaver(boolean saver) {intervalMs=saver?82:25;}
+    private static boolean supports(int[] modes,int requested){
+        if(modes!=null)for(int mode:modes)if(mode==requested)return true;
+        return false;
+    }
     @SuppressLint("MissingPermission")
     public synchronized void start(){
         if(!stopped)return;
         stopped=false;
+        lastFrame=0L;
         final int activeGeneration=++generation;
         final Pipeline tracking=new Pipeline(activeGeneration);
         pipeline=tracking;
@@ -197,6 +251,10 @@ public final class FaceTracker {
                 if(ch.get(CameraCharacteristics.LENS_FACING)!=null&&
                    ch.get(CameraCharacteristics.LENS_FACING)==CameraCharacteristics.LENS_FACING_FRONT){
                     front=id;
+                    continuousFocus=supports(ch.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),
+                            CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                    autoBanding=supports(ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES),
+                            CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO);
                     Integer orient=ch.get(CameraCharacteristics.SENSOR_ORIENTATION);
                     int sensor=orient==null?90:orient;
                     int d=((WindowManager)context.getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRotation();
@@ -209,7 +267,11 @@ public final class FaceTracker {
                             long best=Long.MAX_VALUE;
                             for(Size s:sizes){
                                 if(s.getWidth()<480||s.getHeight()<360)continue;
-                                long score=Math.abs(s.getWidth()-640L)*3L+Math.abs(s.getHeight()-480L)*3L;
+                                // 4:3 keeps the full camera area. Prefer a little
+                                // more detail on small faces without decoding HD.
+                                int target=intervalMs>60?640:800;
+                                long score=Math.abs(s.getWidth()-target)*3L+Math.abs(s.getHeight()-target*3/4)*3L
+                                    +Math.abs(3L*s.getWidth()-4L*s.getHeight());
                                 if(score<best){best=score;size=s;}
                             }
                             if(best==Long.MAX_VALUE)size=sizes[0];
@@ -262,9 +324,9 @@ public final class FaceTracker {
                         CaptureRequest.Builder b=camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
                         b.addTarget(reader.getSurface());
                         if(previewSurface!=null)b.addTarget(previewSurface);
-                        b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                        if(continuousFocus)b.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
                         b.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
-                        b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO);
+                        if(autoBanding)b.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO);
                         s.setRepeatingRequest(b.build(),null,cameraHandler);
                     }catch(Exception e){listener.onStatus("Démarrage caméra refusé");}
                 }
@@ -278,7 +340,7 @@ public final class FaceTracker {
     }
     private static float eyeClosed(Float probability){
         if(probability==null||probability<0f)return 0f;
-        return clamp((.85f-probability)*1.5f);
+        return clamp((.73f-probability)*1.65f);
     }
     private static List<PointF> points(Face face,int type){
         FaceContour contour=face.getContour(type);

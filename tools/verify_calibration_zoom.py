@@ -31,21 +31,21 @@ for item in ['setViewport','pinching','ACTION_POINTER_DOWN','ACTION_POINTER_UP',
              'onViewport','getParent().requestDisallowInterceptTouchEvent']:
     assert item in overlay,item
 for item in ['setCalibrationViewport','calibrationPanX','calibrationPanY',
-             'calibrationZoom','worldHeight*aspect']:
+             'calibrationZoom','Matrix.orthoM','viewportW/faceWidth','viewportH/faceHeight']:
     assert item in renderer,item
 
 # Validation mathématique du mapping écran/GLB : transformation inversible
 # à zoom x1/x1.6/x3/x5 et avec panoramique.
-for zoom in [1.,1.6,3.,5.]:
- for pan_x,pan_y in [(0.,0.),(.20,-.18),(-.4,.32)]:
-  for x,y in [(.375,.705),(.625,.705),(.5,.54),(.18,.82)]:
-   width,height=360.,790.
-   sx=width*.5+(width*(.13+x*.74)-width*.5)*zoom+pan_x*width
-   sy=height*.5+(height*(.055+(1-y)*.89)-height*.5)*zoom+pan_y*height
-   unzoom_x=width*.5+(sx-width*.5-pan_x*width)/zoom
-   unzoom_y=height*.5+(sy-height*.5-pan_y*height)/zoom
-   xx=(unzoom_x/width-.13)/.74
-   yy=1-(unzoom_y/height-.055)/.89
-   assert abs(xx-x)<1e-6 and abs(yy-y)<1e-6,(zoom,pan_x,pan_y,x,y)
-
-print("OK calibration : vue GLB géante, caméra miniature, zoom/panoramique cohérents, repères 0,1 %, conservation des réglages")
+for aspect in [.42,.59,.78,1.,1.4,2.1]:
+ for zoom in [1.,1.6,3.,5.]:
+  for pan_x,pan_y in [(0.,0.),(.20,-.18),(-.4,.32)]:
+   for x,y in [(.375,.705),(.625,.705),(.5,.54),(.18,.82)]:
+    width,height=360.,790.
+    modelH=.9*min(width/aspect,height)
+    modelW=aspect*modelH
+    sx=width*.5+modelW*(x-.5)*zoom+pan_x*width
+    sy=height*.5+modelH*(.5-y)*zoom+pan_y*height
+    xx=.5+(sx-width*.5-pan_x*width)/(modelW*zoom)
+    yy=.5-(sy-height*.5-pan_y*height)/(modelH*zoom)
+    assert abs(xx-x)<1e-6 and abs(yy-y)<1e-6,(zoom,pan_x,pan_y,x,y)
+print("OK: GLB, repères orthographiques, zoom et translation")

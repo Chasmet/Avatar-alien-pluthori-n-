@@ -11,7 +11,7 @@ data=(root/'app/src/main/java/fr/chk/alienlive/AlienData.java').read_text()
 atm=(root/'app/src/main/java/fr/chk/alienlive/AtmosphereRenderer.java').read_text()
 settings=(root/'app/src/main/res/layout/activity_settings.xml').read_text()
 ui=(root/'app/src/main/res/layout/activity_main.xml').read_text()
-for token in ('Matrix.rotateM(root,0,-vertical*20f', '(-vertical*.28f',
+for token in ('Matrix.rotateM(root,0,-vertical*20f', 'moving?-vertical*.20f',
               'reverseVertical?-easedPitch:easedPitch',
               'uniform vec2 uBlinkWeight;', 'glUniform2f(blinkMorphWeightLoc',
               'setExpression(float yaw,float pitch,float leftBlink,float rightBlink)',
@@ -50,6 +50,6 @@ positive_tilt_y=-(z*math.sin(-pitch))
 negative_tilt_y=-(z*math.sin(pitch))
 assert positive_tilt_y>0 and negative_tilt_y<0
 assert 'Matrix.rotateM(root,0,-vertical*20f' in view
-assert '(-vertical*.28f' in view
+assert 'moving?-vertical*.20f' in view
 print('OK pitch rotation: head up -> model up; head down -> model down')
 print('OK eyes, mouth and corrected pitch; 4 new scenery backgrounds.')

@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 dest=$(mktemp -d)
 trap 'rm -rf "$dest"' EXIT
 source_dir=app/src/main/java/fr/chk/alienlive
-javac -encoding UTF-8 -d "$dest" "$source_dir"/{WLipSync,LipProfile,LipMotion,LipCalibrationCapture}.java \
-  tools/{TestSpeech,TestLipCalibration,TestLipMotion}.java
-for suite in TestSpeech TestLipCalibration TestLipMotion; do
+javac -encoding UTF-8 -d "$dest" "$source_dir"/{WLipSync,LipProfile,LipMotion,LipCalibrationCapture,ModelRig}.java \
+  app/src/honor/java/fr/chk/alienlive/FaceContinuity.java tools/{TestSpeech,TestLipCalibration,TestLipMotion,TestFaceContinuity,TestModelRig}.java
+for suite in TestSpeech TestLipCalibration TestLipMotion TestFaceContinuity TestModelRig; do
   java -cp "$dest" "fr.chk.alienlive.$suite"
 done

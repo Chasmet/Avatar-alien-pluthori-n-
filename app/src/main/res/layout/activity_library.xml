@@ -36,19 +36,19 @@
             android:clipToPadding="false" android:paddingBottom="6dp" android:scrollbarStyle="outsideOverlay"/>
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
             android:orientation="horizontal" android:layout_marginTop="8dp" android:baselineAligned="false">
-            <Button android:id="@+id/importAsset" style="@style/StudioPrimary"
-                android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
-                android:minHeight="50dp" android:textSize="14sp" android:padding="5dp" android:text="+ Image"
-                android:contentDescription="Importer une image"/>
-            <Button android:id="@+id/importGlb" style="@style/StudioButton"
+            <Button android:id="@+id/importGlb" style="@style/StudioPrimary"
+                android:layout_width="0dp" android:layout_weight="1.15" android:layout_height="match_parent"
+                android:minHeight="50dp" android:textSize="14sp"
+                android:padding="5dp" android:visibility="gone" android:text="+ GLB"
+                android:contentDescription="Importer un ou plusieurs modèles 3D GLB"/>
+            <Button android:id="@+id/importAsset" style="@style/StudioButton"
                 android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
                 android:layout_marginStart="6dp" android:minHeight="50dp" android:textSize="14sp"
-                android:padding="5dp" android:visibility="gone" android:text="+ GLB"
-                android:contentDescription="Importer un modèle 3D GLB"/>
+                android:padding="5dp" android:text="+ Image" android:contentDescription="Importer une image"/>
             <Button android:id="@+id/chooseGlb" style="@style/StudioButton"
                 android:layout_width="0dp" android:layout_weight="1.25" android:layout_height="match_parent"
                 android:layout_marginStart="6dp" android:minHeight="50dp" android:textSize="14sp"
-                android:padding="5dp" android:visibility="gone" android:text="Mes GLB"/>
+                android:padding="5dp" android:visibility="gone" android:text="Gérer les GLB"/>
         </LinearLayout>
     </LinearLayout>
     <LinearLayout android:id="@+id/libraryProgress" android:layout_width="match_parent"

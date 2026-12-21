@@ -8,10 +8,10 @@ import org.json.JSONObject;
 /** Read named position deltas, including glTF accessors with sparse overrides. */
 final class GlbFaceTargets {
     enum Shape {
-        OPEN("jawopen","mouthopen"),
-        BLINK("eyeblink"),
-        ROUND("mouthfunnel","mouthpucker","mouthround"),
-        WIDE("mouthstretch","mouthwide");
+        OPEN("jawopen","mouthopen","openmouth","visemeaa","vrcvaa","aashape","fclmtha","aa"),
+        BLINK("eyeblink","blink","eyesclosed","fcleyeblink"),
+        ROUND("mouthfunnel","mouthpucker","mouthround","visemeo","visemeu","vrcvo","vrcvou","fclmtho"),
+        WIDE("mouthstretch","mouthwide","visemei","vrcvih","fclmthi");
 
         final String[] aliases;
         Shape(String... aliases){this.aliases=aliases;}
@@ -27,6 +27,10 @@ final class GlbFaceTargets {
         JSONObject extras=mesh.optJSONObject("extras");
         JSONArray names=extras==null?null:extras.optJSONArray("targetNames");
         JSONArray targets=primitive.optJSONArray("targets");
+        if(names==null){
+            JSONObject local=primitive.optJSONObject("extras");
+            if(local!=null)names=local.optJSONArray("targetNames");
+        }
         if(names==null||targets==null)return null;
         // Préférer une forme complète. Additionner les deux demi-formes uniquement
         // lorsqu'elles existent toutes les deux, sans confondre sourire et voyelle I.
@@ -39,9 +43,9 @@ final class GlbFaceTargets {
                     .replace("-","").replace(".","").replace(" ","");
                 if(name.equals(alias))
                     return decode(target.getInt("POSITION"),source,base,views,accessors,vertexCount);
-                if(shape!=Shape.WIDE)continue;
-                if(name.equals(alias+"left")||name.equals(alias+"l"))left=target.getInt("POSITION");
-                if(name.equals(alias+"right")||name.equals(alias+"r"))right=target.getInt("POSITION");
+                if(shape!=Shape.WIDE&&shape!=Shape.BLINK)continue;
+                if(name.equals(alias+"left")||name.equals(alias+"l")||name.equals("left"+alias))left=target.getInt("POSITION");
+                if(name.equals(alias+"right")||name.equals(alias+"r")||name.equals("right"+alias))right=target.getInt("POSITION");
             }
             if(left>=0&&right>=0&&left!=right){
                 float[] total=decode(left,source,base,views,accessors,vertexCount);
@@ -89,7 +93,7 @@ final class GlbFaceTargets {
     private static int start(ByteBuffer source,int base,JSONObject v,int offset,int count,int stride,int size)throws Exception{
         int viewOffset=v.optInt("byteOffset",0), length=v.getInt("byteLength");
         long end=(long)offset+(long)(count-1)*stride+size;
-        if(base<0||viewOffset<0||offset<0||count<1||stride<size||end>length||(long)base+viewOffset+length>source.limit())
+        if(v.optInt("buffer",0)!=0||base<0||viewOffset<0||offset<0||count<1||stride<size||end>length||(long)base+viewOffset+length>source.limit())
             throw new IllegalArgumentException("Données de morphologie hors limites");
         return base+viewOffset+offset;
     }

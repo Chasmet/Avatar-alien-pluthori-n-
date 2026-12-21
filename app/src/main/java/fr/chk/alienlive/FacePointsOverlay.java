@@ -16,6 +16,7 @@ public final class FacePointsOverlay extends View {
     public interface Listener {
         void onMove(int point,float x,float y);
         default void onRelease(){}
+        default void onSelect(){}
         default void onViewport(float zoom,float offsetX,float offsetY){}
     }
     private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -25,6 +26,8 @@ public final class FacePointsOverlay extends View {
     private int dragging=-1, selected=2;
     private float zoom=1f,offsetX=0f,offsetY=0f;
     private float pointerDistance=0f,lastCenterX=0f,lastCenterY=0f;
+    private float modelAspect,downX,downY;
+    private boolean pressedHandle,moving,placeSelected;
     private boolean precision=false,pinching=false;
     private static final int[] COLORS={0xFF67E8F9,0xFF67E8F9,0xFFFFA5D4};
     private static final String[] LABELS={"G","D","B"};
@@ -44,42 +47,74 @@ public final class FacePointsOverlay extends View {
     public int selectedPoint(){return selected;}
     public float zoom(){return zoom;}
     public void selectPoint(int point){
-        if(point>=0&&point<=2){selected=point;invalidate();}
+        if(point>=0&&point<=2){selected=point;placeSelected=true;invalidate();}
+    }
+    /** L'aspect est celui des sommets transformés de la scène, pas celui de l'écran. */
+    public void setModelAspect(float aspect){
+        modelAspect=aspect>0 && aspect<Float.POSITIVE_INFINITY?aspect:0f;
+        invalidate();
     }
     public void zoomBy(float factor){
-        setViewport(zoom*factor,offsetX,offsetY);
+        if(modelAspect>0f)centerOnSelected(zoom*factor);
+        else setViewport(zoom*factor,offsetX,offsetY);
+    }
+    private void centerOnSelected(float z){
+        if(settings==null)return;
+        float[] p=settings.point(selected);
+        center(z,p[0],p[1]);
+    }
+    /** Cadre les trois points, y compris si le visage n'occupe qu'une petite
+     * partie d'un personnage en pied. Les coordonnées Y augmentent vers le haut. */
+    public void frameFace(){
+        if(modelAspect<=0 || settings==null || getWidth()==0 || getHeight()==0)return;
+        float[] l=settings.point(0),r=settings.point(1),m=settings.point(2);
+        float spanX=Math.abs(r[0]-l[0])*modelW();
+        float spanY=Math.abs(Math.max(l[1],r[1])-m[1])*modelH();
+        float z=Math.min(.39f*getWidth()/Math.max(1f,spanX),.36f*getHeight()/Math.max(1f,spanY));
+        center(z,.5f*(l[0]+r[0]),.5f*(Math.max(l[1],r[1])+m[1]));
+    }
+    private void center(float requested,float x,float y){
+        float z=limit(requested,1f,5f);
+        if(z<=1f){resetViewport();return;}
+        centerViewport(z,(.5f-x)*modelW()*z,(y-.5f)*modelH()*z);
+    }
+    private void centerViewport(float z,float dx,float dy){
+        setViewport(z,dx/Math.max(1,getWidth()),dy/Math.max(1,getHeight()));
     }
     public void resetViewport(){setViewport(1f,0f,0f);}
     private static float limit(float v,float min,float max){return Math.max(min,Math.min(max,v));}
     private void setViewport(float z,float dx,float dy){
         zoom=limit(z,1f,5f);
-        offsetX=limit(dx,-1.5f,1.5f);
-        offsetY=limit(dy,-1.5f,1.5f);
+        float maxX=modelAspect>0?.5f*modelW()*zoom/Math.max(1,getWidth()):1.5f;
+        float maxY=modelAspect>0?.5f*modelH()*zoom/Math.max(1,getHeight()):1.5f;
+        offsetX=limit(dx,-maxX,maxX);
+        offsetY=limit(dy,-maxY,maxY);
         if(listener!=null)listener.onViewport(zoom,offsetX,offsetY);
         invalidate();
     }
-    // Base mapping unifiée avec l'ancien panneau. Tous les gestes inversent
-    // exactement la même transformation que celle du zoom de la vue.
-    private float originX(float n){return getWidth()*(.13f+n*.74f);}
-    private float originY(float n){return getHeight()*(.055f+(1f-n)*.89f);}
+    // Les GLB importés suivent la projection orthographique de la scène.
+    // Les modèles intégrés gardent le cadrage d'origine et leurs UV propres.
+    private float modelW(){
+        return modelAspect>0f?.90f*Math.min(getWidth(),getHeight()*modelAspect):.74f*getWidth();
+    }
+    private float modelH(){
+        return modelAspect>0f?.90f*Math.min(getHeight(),getWidth()/modelAspect):.89f*getHeight();
+    }
     private float screenX(float n){
-        float w=getWidth();return w*.5f+(originX(n)-w*.5f)*zoom+offsetX*w;
+        return getWidth()*(.5f+offsetX)+(n-.5f)*modelW()*zoom;
     }
     private float screenY(float n){
-        float h=getHeight();return h*.5f+(originY(n)-h*.5f)*zoom+offsetY*h;
+        return getHeight()*(.5f+offsetY)+(.5f-n)*modelH()*zoom;
     }
     private float normalizedX(float x){
-        float w=Math.max(1,getWidth());
-        float base=w*.5f+(x-w*.5f-offsetX*w)/zoom;
-        return FaceCalibration.clamp((base/w-.13f)/.74f);
+        return FaceCalibration.clamp(.5f+(x-getWidth()*(.5f+offsetX))/Math.max(.001f,modelW()*zoom));
     }
     private float normalizedY(float y){
-        float h=Math.max(1,getHeight());
-        float base=h*.5f+(y-h*.5f-offsetY*h)/zoom;
-        return FaceCalibration.clamp(1f-(base/h-.055f)/.89f);
+        return FaceCalibration.clamp(.5f-(y-getHeight()*(.5f+offsetY))/Math.max(.001f,modelH()*zoom));
     }
     public void nudgeSelected(float dx,float dy){
         if(settings==null)return;
+        placeSelected=false;
         float[] point=settings.point(selected);
         float x=FaceCalibration.clamp(point[0]+dx);
         float y=FaceCalibration.clamp(point[1]+dy);
@@ -90,26 +125,34 @@ public final class FacePointsOverlay extends View {
     @Override protected void onDraw(Canvas canvas){
         super.onDraw(canvas);
         if(settings==null)return;
+        float[] l=settings.point(0),rPoint=settings.point(1);
+        float separation=Math.abs(l[0]-rPoint[0])*modelW()*zoom;
         for(int i=0;i<3;i++){
             float[] point=settings.point(i);
             float px=screenX(point[0]),py=screenY(point[1]);
             boolean active=precision&&selected==i;
-            float r=(active?21f:precision?13.5f:13f)*density;
+            float r=limit(separation*.19f,6f*density,(active?15f:11f)*density);
             // Contour noir pour que les repères soient visibles sur une peau claire.
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(5f*density);paint.setColor(0xE9000015);
+            paint.setStrokeWidth(3.5f*density);paint.setColor(0xE9000015);
             canvas.drawCircle(px,py,r,paint);
-            paint.setStrokeWidth((active?3.5f:2.5f)*density);
+            paint.setStrokeWidth((active?2.2f:1.3f)*density);
             paint.setColor(COLORS[i]);canvas.drawCircle(px,py,r,paint);
-            canvas.drawLine(px-r*1.42f,py,px+r*1.42f,py,paint);
-            canvas.drawLine(px,py-r*1.42f,px,py+r*1.42f,paint);
+            // Le centre reste libre pour voir l'iris ou la ligne des lèvres.
+            canvas.drawLine(px-r*1.35f,py,px-r*.55f,py,paint);
+            canvas.drawLine(px+r*.55f,py,px+r*1.35f,py,paint);
+            canvas.drawLine(px,py-r*1.35f,px,py-r*.55f,paint);
+            canvas.drawLine(px,py+r*.55f,px,py+r*1.35f,paint);
+            if(!active&&separation<60f*density)continue;
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0xE9000015);
-            canvas.drawCircle(px+r*.9f,py-r*.9f,10.5f*density,paint);
-            paint.setColor(Color.WHITE);
-            paint.setTextSize(12f*density);
+            float lx=px+(i==0?-1f:1f)*(r+6f*density);
+            float ly=py+(i==2?1f:-1f)*(r+6f*density);
+            canvas.drawCircle(lx,ly,9f*density,paint);
+            paint.setColor(active?0xFF62E7C3:Color.WHITE);
+            paint.setTextSize(11f*density);
             paint.setTextAlign(Paint.Align.CENTER);
-            canvas.drawText(LABELS[i],px+r*.9f,py-r*.9f+4f*density,paint);
+            canvas.drawText(LABELS[i],lx,ly+3.5f*density,paint);
         }
         if(!precision){
             paint.setStyle(Paint.Style.FILL);
@@ -130,7 +173,8 @@ public final class FacePointsOverlay extends View {
         if(settings==null||listener==null)return false;
         int action=event.getActionMasked();
         if(action==MotionEvent.ACTION_DOWN){
-            dragging=-1;pinching=false;
+            dragging=-1;pinching=false;moving=false;
+            downX=event.getX();downY=event.getY();
             float min=Float.MAX_VALUE;
             int nearest=-1;
             for(int i=0;i<3;i++){
@@ -139,8 +183,12 @@ public final class FacePointsOverlay extends View {
                 float dist=dx*dx+dy*dy;
                 if(dist<min){min=dist;nearest=i;}
             }
-            if(min<Math.pow((precision?57f:60f)*density,2)){
+            // Sur un personnage en pied, les yeux peuvent être distants de
+            // moins de 20 dp. Le choix explicite prime sur la proximité.
+            pressedHandle=!placeSelected&&min<Math.pow((precision?22f:30f)*density,2);
+            if(pressedHandle){
                 selected=nearest;dragging=selected;
+                listener.onSelect();
                 getParent().requestDisallowInterceptTouchEvent(true);
                 invalidate();return true;
             }
@@ -177,6 +225,8 @@ public final class FacePointsOverlay extends View {
                 return true;
             }
             if(dragging>=0&&!pinching){
+                if(!moving&&Math.hypot(event.getX()-downX,event.getY()-downY)<4f*density)return true;
+                moving=true;
                 float x=normalizedX(event.getX()),y=normalizedY(event.getY());
                 settings.setPoint(dragging,x,y);
                 listener.onMove(dragging,x,y);
@@ -188,11 +238,12 @@ public final class FacePointsOverlay extends View {
             pinching=true;dragging=-1;return true;
         }
         if(action==MotionEvent.ACTION_UP){
-            if(dragging>=0&&!pinching){
+            if(dragging>=0&&!pinching&&(moving||!pressedHandle)){
                 float x=normalizedX(event.getX()),y=normalizedY(event.getY());
                 settings.setPoint(dragging,x,y);
                 listener.onMove(dragging,x,y);
                 listener.onRelease();
+                placeSelected=false;
                 performClick();
             }
             dragging=-1;pinching=false;
