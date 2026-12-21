@@ -8,10 +8,14 @@ on:
 permissions:
   contents: write
   actions: read
+concurrency:
+  group: pluthor-signed-release
+  cancel-in-progress: false
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -23,28 +27,90 @@ jobs:
           packages: 'platform-tools'
       - name: SDK Android 34
         run: sdkmanager "build-tools;34.0.0"
-      - name: Reconstituer l'APK stable avec signature publique
+      - name: Reconstituer le paquet signé sans clé privée
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ -f distribution/candidate.json ]; then
+            python3 - <<'PY'
+          import json, pathlib, re
+          live=json.load(open("update.json"))
+          new=json.load(open("distribution/candidate.json"))
+          assert re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+",new["versionName"])
+          if new["versionCode"]>live["versionCode"]:
+              pathlib.Path("update.json").write_bytes(pathlib.Path("distribution/candidate.json").read_bytes())
+          elif new["versionCode"]==live["versionCode"]:
+              assert new==live
+          PY
+          fi
           PATCH="$(python3 -c 'import json; d=json.load(open("update.json"));print("distribution/v"+d["versionName"]+"-signature-delta.json")')"
           RUN="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["source_run_id"])' "$PATCH")"
           NAME="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["artifact_name"])' "$PATCH")"
-          mkdir -p "$RUNNER_TEMP/chk-unsigned"
+          test "$(gh run view "$RUN" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          mkdir -p "$RUNNER_TEMP/chk-unsigned" "$RUNNER_TEMP/reference"
           gh run download "$RUN" --repo "$GITHUB_REPOSITORY" --name "$NAME" --dir "$RUNNER_TEMP/chk-unsigned"
           python3 tools/reconstruct_signed_apk.py "$RUNNER_TEMP/chk-unsigned" "$PATCH"
-      - name: Verify APK signature, version and SHA-256
-        run: python3 tools/verify_release.py
-      - name: Publish GitHub Release
+          gh release download chk-alien-live-v0.6.9 -p CHK-Alien-Live-v0.6.9.apk -D "$RUNNER_TEMP/reference"
+          echo "4b7836293c6cfa92e258c7a0af8f94de8d809625e8b5b92b279f54c4f0978386  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.9.apk" | sha256sum -c -
+      - name: Vérifier certificat, version, package et empreinte de la version stable
+        run: |
+          set -euo pipefail
+          python3 tools/verify_release.py
+          SDK="$ANDROID_HOME/build-tools/34.0.0"
+          VERSION="$(python3 -c 'import json;print(json.load(open("update.json"))["versionName"])')"
+          APK="distribution/CHK-Alien-Live-v$VERSION.apk"
+          URL="$(python3 -c 'import json;print(json.load(open("update.json"))["apkUrl"])')"
+          test "$URL" = "https://github.com/$GITHUB_REPOSITORY/releases/download/chk-alien-live-v$VERSION/$(basename "$APK")"
+          certificate() {
+            "$SDK/apksigner" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p'
+          }
+          HISTORIC="$(certificate "$RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.9.apk")"
+          test -n "$HISTORIC"
+          test "$HISTORIC" = "$(certificate "$APK")"
+          "$SDK/aapt" dump badging "$APK" > "$RUNNER_TEMP/badging.txt"
+          grep -F "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          if grep -Fq 'application-debuggable' "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+      - name: Activer KVM pour le test de mise à jour
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Installer la version stable sur la 0.6.9 et vérifier son lancement
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          disable-animations: true
+          script: bash distribution/smoke_stable_upgrade.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pluthor-Android-Emulator
+          path: ${{ runner.temp }}/pluthor-screen.png
+          retention-days: 3
+          if-no-files-found: error
+      - name: Publier puis retélécharger la version avant d’activer la mise à jour
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          TAG="$(python3 -c 'import json; d=json.load(open("update.json"));print("chk-alien-live-v"+d["versionName"])')"
-          APK="$(python3 -c 'import json, pathlib;d=json.load(open("update.json"));print("distribution/"+pathlib.PurePosixPath(d["apkUrl"]).name)')"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" update.json --clobber --repo "$GITHUB_REPOSITORY"
-          else
-            gh release create "$TAG" "$APK" update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes "APK Android stable signe, mise a jour integree MAJAUTO"
+          VERSION="$(python3 -c 'import json;print(json.load(open("update.json"))["versionName"])')"
+          TAG="chk-alien-live-v$VERSION"
+          APK="distribution/CHK-Alien-Live-v$VERSION.apk"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" "$APK" update.json --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Pluthor · $VERSION" --latest --notes-file distribution/notes.md
+          fi
+          mkdir -p "$RUNNER_TEMP/delivery"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -D "$RUNNER_TEMP/delivery" -p '*.apk' -p update.json
+          cmp "$APK" "$RUNNER_TEMP/delivery/$(basename "$APK")"
+          cmp update.json "$RUNNER_TEMP/delivery/update.json"
+          sha256sum "$RUNNER_TEMP/delivery/$(basename "$APK")"
+          if ! git diff --quiet -- update.json; then
+            git config user.name 'github-actions[bot]'
+            git config user.email 'github-actions[bot]@users.noreply.github.com'
+            git add update.json
+            git commit -m "MAJAUTO : activer Pluthor $VERSION après vérification du téléchargement"
+            git push origin HEAD:main
           fi
