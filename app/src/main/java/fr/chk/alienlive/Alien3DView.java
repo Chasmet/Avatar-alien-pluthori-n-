@@ -799,7 +799,7 @@ public final class Alien3DView extends GLSurfaceView {
                 return;
             }
             final int width=image.getWidth(),height=image.getHeight();
-            ModelLandmarkDetector.detect(image,points->deliver(cal,ModelRig.normalise(points,width,height,ratio),
+            ModelLandmarkDetector.detect(context,image,points->deliver(cal,ModelRig.normalise(points,width,height,ratio),
                     explicit,revision,model,request));
         }
         private int compile(int shaderType,String source){

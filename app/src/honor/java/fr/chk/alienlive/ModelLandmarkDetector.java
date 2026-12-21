@@ -1,5 +1,6 @@
 package fr.chk.alienlive;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.ColorMatrixColorFilter;
@@ -16,6 +17,12 @@ import com.google.mlkit.vision.face.FaceDetection;
 import com.google.mlkit.vision.face.FaceDetector;
 import com.google.mlkit.vision.face.FaceDetectorOptions;
 import com.google.mlkit.vision.face.FaceLandmark;
+import com.google.mediapipe.framework.image.BitmapImageBuilder;
+import com.google.mediapipe.framework.image.MPImage;
+import com.google.mediapipe.tasks.core.BaseOptions;
+import com.google.mediapipe.tasks.components.containers.NormalizedLandmark;
+import com.google.mediapipe.tasks.vision.core.RunningMode;
+import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -31,12 +38,12 @@ final class ModelLandmarkDetector {
     private static final int SIZE=640;
     private ModelLandmarkDetector(){}
 
-    static void detect(Bitmap bitmap,Result callback){
+    static void detect(Context context,Bitmap bitmap,Result callback){
         try {
             WORKER.execute(()->{
                 float[] points=null;
                 try {
-                    if(bitmap!=null&&!bitmap.isRecycled())points=locate(bitmap);
+                    if(bitmap!=null&&!bitmap.isRecycled())points=locate(context,bitmap);
                 }catch(Exception|LinkageError|OutOfMemoryError unavailable){
                     // Les repères manuels restent accessibles sans détecteur.
                 }finally{
@@ -53,9 +60,17 @@ final class ModelLandmarkDetector {
         UI.post(()->callback.done(points));
     }
 
-    private static float[] locate(Bitmap src) throws Exception {
+    private static float[] locate(Context context,Bitmap src) throws Exception {
         RectF frame=silhouette(src);
         if(frame==null)return null;
+        if(android.os.Build.VERSION.SDK_INT>=24){
+            try{
+                float[] points=landmarks(context,src,frame);
+                if(points!=null)return points;
+            }catch(RuntimeException|LinkageError unavailable){
+                // The independent ML Kit detector below is available on API 23 too.
+            }
+        }
         FaceDetectorOptions options=new FaceDetectorOptions.Builder()
             .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_ACCURATE)
             .setLandmarkMode(FaceDetectorOptions.LANDMARK_MODE_ALL)
@@ -80,6 +95,64 @@ final class ModelLandmarkDetector {
             }
             return null;
         }finally{detector.close();}
+    }
+
+    /** A separate image graph keeps a still GLB out of the user's live tracking history. */
+    private static float[] landmarks(Context context,Bitmap src,RectF box){
+        FaceLandmarker.FaceLandmarkerOptions options=FaceLandmarker.FaceLandmarkerOptions.builder()
+            .setBaseOptions(BaseOptions.builder().setModelAssetPath("face_landmarker.task").build())
+            .setRunningMode(RunningMode.IMAGE).setNumFaces(1)
+            .setMinFaceDetectionConfidence(.52f).setMinFacePresenceConfidence(.62f).build();
+        FaceLandmarker model=FaceLandmarker.createFromOptions(context.getApplicationContext(),options);
+        try{
+            float[] previous=null;
+            for(int i=0;i<4;i++){
+                RectF window=new RectF(box);
+                if(i==1)window.inset(-.08f*box.width(),-.06f*box.height());
+                if(i>=2){
+                    float size=box.height()*(i==2?.59f:.29f);
+                    window.set(box.centerX()-.5f*size,box.top-.07f*size,
+                        box.centerX()+.5f*size,box.top+.93f*size);
+                }
+                float[] p=project(model,src,window);
+                if(p==null||p[1]>box.top+.80f*box.height())continue;
+                if(previous!=null&&agree(previous,p))return p;
+                previous=p;
+                float side=(p[2]-p[0])*3.6f;
+                float x=(p[0]+p[2])*.5f,y=(p[1]+p[3]+p[5]*2f)*.25f;
+                float[] fine=project(model,src,new RectF(x-side*.5f,y-side*.5f,x+side*.5f,y+side*.5f));
+                if(fine!=null&&agree(p,fine))return fine;
+            }
+            return null;
+        }finally{model.close();}
+    }
+
+    private static float[] project(FaceLandmarker model,Bitmap src,RectF window){
+        float scale=480f/Math.max(window.width(),window.height());
+        int w=Math.round(scale*window.width()),h=Math.round(scale*window.height());
+        if(w<64||h<64)return null;
+        Bitmap rgb=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888);
+        try{
+            Canvas c=new Canvas(rgb);
+            c.drawColor(0xff17191c);
+            c.scale(w/window.width(),h/window.height());
+            c.translate(-window.left,-window.top);
+            c.drawBitmap(src,null,new RectF(0,0,src.getWidth(),src.getHeight()),new Paint(Paint.FILTER_BITMAP_FLAG));
+            try(MPImage input=new BitmapImageBuilder(rgb).build()){
+                var faces=model.detect(input).faceLandmarks();
+                if(faces.size()!=1||faces.get(0).size()<468)return null;
+                List<NormalizedLandmark> m=faces.get(0);
+                int[] ends={33,133,362,263,13,14};
+                float[] p=new float[6];
+                for(int i=0;i<6;i+=2){
+                    NormalizedLandmark a=m.get(ends[i]),b=m.get(ends[i+1]);
+                    p[i]=window.left+(a.x()+b.x())*.5f*window.width();
+                    p[i+1]=window.top+(a.y()+b.y())*.5f*window.height();
+                    if(!(p[i]>0&&p[i]<src.getWidth()&&p[i+1]>0&&p[i+1]<src.getHeight()))return null;
+                }
+                return plausible(p)?p:null;
+            }
+        }finally{if(!rgb.isRecycled())rgb.recycle();}
     }
 
     // Le fond peut être transparent ou noir. Ne pas supposer que le modèle

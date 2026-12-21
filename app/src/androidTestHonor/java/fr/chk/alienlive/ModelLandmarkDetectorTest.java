@@ -55,7 +55,7 @@ public class ModelLandmarkDetectorTest {
         AtomicReference<float[]> result=new AtomicReference<>();
         AtomicInteger calls=new AtomicInteger();
         AtomicBoolean main=new AtomicBoolean();
-        ModelLandmarkDetector.detect(source,points->{
+        ModelLandmarkDetector.detect(InstrumentationRegistry.getInstrumentation().getTargetContext(),source,points->{
             calls.incrementAndGet();
             main.set(Looper.myLooper()==Looper.getMainLooper());
             result.set(points);
