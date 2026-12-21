@@ -43,10 +43,15 @@ public final class FaceTracker {
         default void onEngine(String name){}
         default void onExpression(float yaw,float pitch,float blinkLeft,float blinkRight){}
         default void onCheeksAndLips(float left,float right,float rounded,boolean lipContours){}
+        default void onUpperFace(float noseX,float noseY,float sneerL,float sneerR,
+                                 float browL,float browR,float wideL,float wideR){}
         default void onLipWidth(float stretch){}
         default void onFrameTime(long uptimeMs){}
         default void onLipCorners(float left,float right,float slide){}
         default void onFacialMeasurements(float leftEyeOpen,float rightEyeOpen,float mouth,float smile){}
+    }
+    static class TrackingSample extends FaceContinuity.Sample {
+        final FaceSignals.Frame upper=new FaceSignals.Frame();
     }
     private final Context context;
     private final Listener listener;
@@ -80,6 +85,7 @@ public final class FaceTracker {
         com.google.mlkit.vision.face.FaceDetector fallback;
         MediaPipeTracker mobile;
         final FaceContinuity filter=new FaceContinuity();
+        final FaceSignals expressions=new FaceSignals();
         boolean preferMobile, announced, centered, reportedMissing;
         String activeEngine="";
         long lastFound,firstMissing,probeAt,failedFallbackUntil;
@@ -95,7 +101,7 @@ public final class FaceTracker {
             if(preferMobile && now>=probeAt){
                 try{
                     if(mobile==null)mobile=new MediaPipeTracker(context);
-                    FaceContinuity.Sample f=mobile.detect(img,rotation,now,centered);
+                    TrackingSample f=mobile.detect(img,rotation,now,centered);
                     if(dispatch(f,now,true)){
                         misses=0;
                         if(centered && (f.span>.46f || Math.abs(f.x-.5f)>.19f ||
@@ -128,7 +134,7 @@ public final class FaceTracker {
             }
         }
 
-        FaceContinuity.Sample mlKit(Image img,long now) throws Exception {
+        TrackingSample mlKit(Image img,long now) throws Exception {
             if(fallback==null){
                 FaceDetectorOptions opts=new FaceDetectorOptions.Builder()
                     .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -150,7 +156,7 @@ public final class FaceTracker {
             }
             if(f==null)return null;
             Rect bounds=f.getBoundingBox();
-            FaceContinuity.Sample frame=new FaceContinuity.Sample();
+            TrackingSample frame=new TrackingSample();
             frame.x=clamp(1f-bounds.exactCenterX()/w);
             frame.y=clamp(bounds.exactCenterY()/h);
             frame.span=bounds.width()/w;
@@ -165,6 +171,9 @@ public final class FaceTracker {
                 f.getLeftEyeOpenProbability(),f.getRightEyeOpenProbability(),frame.yaw,frame.pitch,smile,now);
             frame.blinkLeft=eyeClosed(contours.eyeLeft);
             frame.blinkRight=eyeClosed(contours.eyeRight);
+            contours.upperFace(frame.upper,points(f,FaceContour.LEFT_EYEBROW_TOP),
+                points(f,FaceContour.RIGHT_EYEBROW_TOP),points(f,FaceContour.NOSE_BOTTOM),
+                frame.yaw,frame.pitch,frame.blinkLeft,frame.blinkRight);
             frame.leftKnown=contours.eyeLeft>=0f;
             frame.rightKnown=contours.eyeRight>=0f;
             frame.mouth=contours.mouth;
@@ -176,11 +185,13 @@ public final class FaceTracker {
             return frame;
         }
 
-        boolean dispatch(FaceContinuity.Sample input,long now,boolean mobileEngine){
+        boolean dispatch(TrackingSample input,long now,boolean mobileEngine){
             // A cold model load may outlive the camera frame it was given.
             if(input==null || SystemClock.uptimeMillis()-now>350L)return false;
             FaceContinuity.Sample f=filter.accept(input,now,mobileEngine);
             if(f==null)return false;
+            FaceSignals.Frame upper=input.upper;
+            expressions.accept(upper,mobileEngine,now);
             String engine=mobileEngine?"MediaPipe":"ML Kit";
             boolean announce=!announced || !engine.equals(activeEngine);
             lastFound=now;
@@ -197,6 +208,8 @@ public final class FaceTracker {
                 listener.onLipWidth(f.wide);
                 listener.onExpression(clampAngle(f.yaw,36f),clampAngle(f.pitch,28f),f.blinkLeft,f.blinkRight);
                 listener.onGaze(f.gazeX,f.gazeY);
+                listener.onUpperFace(upper.noseX,upper.noseY,upper.sneerL,upper.sneerR,
+                    upper.browL,upper.browR,upper.wideL,upper.wideR);
                 listener.onPose(clamp(f.x),clamp(f.y),f.roll,f.mouth);
                 listener.onCheeksAndLips(f.cheekLeft,f.cheekRight,f.rounded,f.lips);
                 listener.onLipCorners(f.smileLeft,f.smileRight,f.slide);
@@ -214,9 +227,11 @@ public final class FaceTracker {
                 activeEngine="";
                 contours.reset();
                 filter.reset();
+                expressions.reset();
                 publish(()->{
                     listener.onCheeksAndLips(0f,0f,0f,false);
                     listener.onGaze(0f,0f);
+                    listener.onUpperFace(0f,0f,0f,0f,0f,0f,0f,0f);
                     listener.onStatus("Visage non détecté · Place-toi au centre, face à la lumière");
                 });
             }

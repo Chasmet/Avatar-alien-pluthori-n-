@@ -128,6 +128,13 @@ public final class Alien3DView extends GLSurfaceView {
         this.blinkLeft=leftBlink;this.blinkRight=rightBlink;
     }
     private volatile float gazeX,gazeY;
+    private final float[] upper=new float[8];
+    public void setUpperFace(float nx,float ny,float sl,float sr,float bl,float br,float wl,float wr){
+        synchronized(poseLock){
+            upper[0]=nx;upper[1]=ny;upper[2]=sl;upper[3]=sr;
+            upper[4]=bl;upper[5]=br;upper[6]=wl;upper[7]=wr;
+        }
+    }
     public void setGaze(float x,float y){gazeX=x;gazeY=y;}
     public void setLipCorners(float left,float right,float slide){
         smileLeft=left;smileRight=right;lipSlide=slide;
@@ -138,6 +145,7 @@ public final class Alien3DView extends GLSurfaceView {
         setLipCorners(0f,0f,0f);
         setCheeksAndLips(0f,0f,0f);
         setGaze(0f,0f);
+        setUpperFace(0,0,0,0,0,0,0,0);
         expressionTime=-450L;
     }
     public void setReverseVertical(boolean enabled){reverseVertical=enabled;}
@@ -196,12 +204,15 @@ public final class Alien3DView extends GLSurfaceView {
         private volatile float aspect=1f;
         private volatile File shown;
         private volatile boolean nativeMouth;
-        private boolean nativeBlink,nativeRound,nativeWide;
+        private boolean nativeRound,nativeWide;
         private int viewportW,viewportH,knownVertices,scannedRequest=-1,loadedRevision;
         private FaceCalibration attempted,depthOwner;
         private int depthRevision=-1;
         private final ModelRig.Depth depthMap=new ModelRig.Depth();
-        private float surfaceDepth;
+        private float surfaceDepth,leftEyeDepth,rightEyeDepth;
+        private int noseLoc,lidsLoc,nosePointLoc,eyeDepthLoc;
+        private final float[] smoothUpper=new float[8];
+        private float smoothLookX,smoothLookY;
         private float[] reference;
         private long previousTick;
         private final float[] ortho=new float[16];
@@ -233,6 +244,8 @@ public final class Alien3DView extends GLSurfaceView {
             uniform mat4 uMvp;
             uniform float uLip, uMouthWeight, uImported, uFrontZ;
             uniform vec2 uBlinkWeight;
+            uniform vec2 uEyeDepth,uNosePoint;
+            uniform vec4 uNose,uLids;
             uniform vec3 uCorners;
             uniform vec2 uGaze, uHeadMotion, uMouthPoint;
             uniform vec4 uFace, uEyePoints, uDetail, uSurface, uJaw;
@@ -244,6 +257,53 @@ public final class Alien3DView extends GLSurfaceView {
             float region(vec2 d,vec2 radius) {
                 vec2 t=d/radius;
                 return exp(-dot(t,t));
+            }
+            // All distances below use the eye separation as unit. A separate
+            // surface for each socket keeps recessed eyes moving on deep faces.
+            vec3 upperMotion(vec2 uv,vec2 scale,float d,float side){
+                float oralGap=(uv.y-uMouthPoint.y)*scale.y/d;
+                vec2 eye=(uv-mix(uEyePoints.xy,uEyePoints.zw,step(.5,side)))*scale/d;
+                if(oralGap<=.13 || eye.y>.85 || abs(eye.x)>1.05)return vec3(0.);
+                float eyeZ=mix(uEyeDepth.x,uEyeDepth.y,side);
+                float front=uImported>.5?smoothstep(-.31,-.085,(aPos.z-eyeZ)/d):1.;
+                float blink=mix(uBlinkWeight.y,uBlinkWeight.x,side);
+                float brow=mix(uLids.y,uLids.x,side);
+                float wide=mix(uLids.w,uLids.z,side)*(1.-blink);
+                vec3 delta=vec3(0.);
+                if(abs(eye.x)<.54 && abs(eye.y)<.8){
+                    float across=1.-smoothstep(.115,.305,abs(eye.x));
+                    float lid=across*(1.-smoothstep(.099,.235,abs(eye.y)));
+                    // The upper eyelid travels farther. Keep the corners fixed
+                    // and let the two lids meet a little below the iris centre.
+                    float close=blink*lid*uSurface.y;
+                    delta.y-=(eye.y+.022)*close*.986;
+                    delta.z+=.021*close;
+                    float open=wide*lid;
+                    delta.y+=open*(.024*smoothstep(-.055,.052,eye.y)+.11*eye.y);
+                    float iris=region(eye,vec2(.144,.112))*(1.-blink);
+                    vec2 look=clamp(uGaze,vec2(-1.),vec2(1.));
+                    delta.xy+=look*vec2(.076,.046)*iris;
+                    delta.z-=.016*iris*dot(look,look);
+                    // Isolate the eyebrow from the moving eyelid.
+                    float arch=region(eye-vec2(0.,.276),vec2(.292,.135))*smoothstep(.08,.207,eye.y);
+                    delta.y+=arch*(.095*brow+.024*wide);
+                    delta.x+=arch*max(-brow,0.)*(1.-2.*side)*.033;
+                    delta.z+=arch*.018*abs(brow);
+                }
+                vec2 n=(uv-uNosePoint)*scale/d;
+                if(abs(n.x)<.55 && abs(n.y)<.68){
+                    float tip=region(n,vec2(.17,.175));
+                    float bridge=region(n-vec2(0.,.145),vec2(.120,.235));
+                    float wing=region(vec2(abs(n.x)-.146,n.y+.043),vec2(.088,.098));
+                    float flare=mix(uNose.w,uNose.z,smoothstep(-.07,.07,n.x));
+                    float raise=.5*(uNose.z+uNose.w);
+                    float dx=uNose.x*(.044*tip+.018*bridge+.020*wing);
+                    float dy=uNose.y*(.045*tip+.016*bridge+.019*wing);
+                    dx+=wing*flare*.034*clamp(n.x*12.,-1.,1.);
+                    dy+=.053*wing*flare+.033*tip*raise+.020*bridge*raise;
+                    delta+=vec3(dx,dy,.020*tip*uNose.y+.024*wing*flare+.012*tip*raise);
+                }
+                return delta*(d*front*smoothstep(.13,.25,oralGap)*uSurface.x);
             }
             void main(){
                 vec2 scale=max(uFace.zw,vec2(.001));
@@ -291,11 +351,7 @@ public final class Alien3DView extends GLSurfaceView {
                         float aperture=.318*(1.-.29*uDetail.z+.06*uDetail.w);
                         vInnerLip=vec4(clamp(vec2(lips.x/aperture,lips.y+part),
                                              vec2(-4.),vec2(4.)),jaw*face,uDetail.z);
-                        float le=region(eyesL,vec2(.245,.159))*face;
-                        float re=region(eyesR,vec2(.245,.159))*face;
-                        q.y-=d*uSurface.y*(eyesL.y*le*uBlinkWeight.y+
-                              eyesR.y*re*uBlinkWeight.x)*.99;
-                        q.xy+=uGaze*(le*(1.-uBlinkWeight.y)+re*(1.-uBlinkWeight.x))*d*.017;
+                        q+=upperMotion(uv,scale,d,side);
                         float cheek=face*(uDetail.x*region(eyesR+vec2(0.,.41),vec2(.26,.26))
                                          +uDetail.y*region(eyesL+vec2(0.,.41),vec2(.26,.26)));
                         q.y+=d*.034*cheek;
@@ -340,15 +396,12 @@ public final class Alien3DView extends GLSurfaceView {
                 pos.z+=front*scale.x*(.012*cheek+.033*shape.x*lipMask);
                 pos.x+=front*scale.x*lip.x*lipMask*(.18*smile-.48*shape.x+.36*shape.y);
                 pos.x+=front*scale.x*.038*uCorners.z*lipMask;
-                vec2 dl=uv-uEyePoints.xy, dr=uv-uEyePoints.zw;
-                float le=region(dl,vec2(.095,.036)), re=region(dr,vec2(.095,.036));
-                pos+=aBlinkMorph*eyeBlink*(.25*(le+re));
-                pos.y-=front*uSurface.y*scale.y*(dl.y*le*uBlinkWeight.y+dr.y*re*uBlinkWeight.x)*1.55;
-                pos.xy+=front*uGaze*(le*(1.-uBlinkWeight.y)+re*(1.-uBlinkWeight.x))*scale*.012;
+                float spanEyes=max(.0001,(uEyePoints.z-uEyePoints.x)*scale.x);
+                pos+=upperMotion(uv,scale,spanEyes,side);
                 if(uLip>0.){
                     // Apply the same hinge to the two pieces. At positive Z,
                     // a positive X rotation lowers the chin. Weights taper at
-                    // the cheeks and above the mouth, keeping the nose fixed.
+                    // the cheeks and above the mouth, independently of the nose.
                     float aperture=1.-smoothstep(.10,1.08,lateral);
                     float chin=(1.-smoothstep(-.16,-.02,lip.y))*(1.-smoothstep(.8,2.1,lateral));
                     float weight=lower*mix(.56*aperture,.21*chin,smoothstep(.045,.22,-lip.y));
@@ -434,6 +487,10 @@ public final class Alien3DView extends GLSurfaceView {
                 importedLoc=GLES20.glGetUniformLocation(program,"uImported");
                 faceLoc=GLES20.glGetUniformLocation(program,"uFace");
                 gazeLoc=GLES20.glGetUniformLocation(program,"uGaze");
+                noseLoc=GLES20.glGetUniformLocation(program,"uNose");
+                lidsLoc=GLES20.glGetUniformLocation(program,"uLids");
+                nosePointLoc=GLES20.glGetUniformLocation(program,"uNosePoint");
+                eyeDepthLoc=GLES20.glGetUniformLocation(program,"uEyeDepth");
                 headMotionLoc=GLES20.glGetUniformLocation(program,"uHeadMotion");
                 mouthMorphLoc=GLES20.glGetAttribLocation(program,"aMouthMorph");
                 roundMorphLoc=GLES20.glGetAttribLocation(program,"aRoundMorph");
@@ -521,8 +578,21 @@ public final class Alien3DView extends GLSurfaceView {
             float t=android.os.SystemClock.uptimeMillis()*.001f;
             boolean tracking=android.os.SystemClock.uptimeMillis()-expressionTime<450L;
             float blinkPulse=!tracking && (t%4.9f)>4.71f?(float)Math.sin(((t%4.9f)-4.71f)/.19f*3.1415927f):0f;
-            easedBlinkL+=((eyesEnabled?(tracking?blinkLeft:blinkPulse*.93f):0f)-easedBlinkL)*.52f;
-            easedBlinkR+=((eyesEnabled?(tracking?blinkRight:blinkPulse*.93f):0f)-easedBlinkR)*.52f;
+            boolean eyes=eyesEnabled&&!neutral;
+            float targetL=eyes?(tracking?blinkLeft:blinkPulse*.93f):0f;
+            float targetR=eyes?(tracking?blinkRight:blinkPulse*.93f):0f;
+            // Keep one-frame winks visible at 20–30 FPS. Ease the reopening.
+            easedBlinkL+=(targetL-easedBlinkL)*(1f-(float)Math.pow(targetL>easedBlinkL?.045f:.29f,frame));
+            easedBlinkR+=(targetR-easedBlinkR)*(1f-(float)Math.pow(targetR>easedBlinkR?.045f:.29f,frame));
+            float follow=1f-(float)Math.pow(.25f,frame);
+            synchronized(poseLock){
+                for(int k=0;k<8;k++){
+                    float goal=tracking&&!neutral&&(k<4||eyes)?upper[k]:0;
+                    smoothUpper[k]+=(goal-smoothUpper[k])*follow;
+                }
+            }
+            smoothLookX+=((tracking?gazeX:0f)-smoothLookX)*follow;
+            smoothLookY+=((tracking?gazeY:0f)-smoothLookY)*follow;
             easedSmileL+=((tracking?smileLeft:0f)-easedSmileL)*.40f;
             easedSmileR+=((tracking?smileRight:0f)-easedSmileR)*.40f;
             easedSlide+=((tracking?lipSlide:0f)-easedSlide)*.50f;
@@ -591,6 +661,10 @@ public final class Alien3DView extends GLSurfaceView {
                 depthOwner=cal;depthRevision=cal.pointRevision;
                 surfaceDepth=depthMap.median(mo[0],mo[1],.26f*distance/faceWidth,
                         .14f*distance/faceHeight,maxPZ);
+                leftEyeDepth=depthMap.median(le[0],le[1],.155f*distance/faceWidth,
+                        .10f*distance/faceHeight,surfaceDepth-.115f*distance);
+                rightEyeDepth=depthMap.median(re[0],re[1],.155f*distance/faceWidth,
+                        .10f*distance/faceHeight,surfaceDepth-.115f*distance);
             }
             float joint=Math.max(minPZ,surfaceDepth-.85f*distance);
             float rollRad=useHead&&!still?(float)Math.toRadians(Math.max(-12f,Math.min(12f,-easedRoll*.60f))):0f;
@@ -601,9 +675,16 @@ public final class Alien3DView extends GLSurfaceView {
             double angle=Math.toRadians(jawOpen*(classicAlpha?23f:21f));
             float pivot=((classicAlpha?-.3166667f:-.300f)+.64f)/basisH;
             GLES20.glUniform4f(jawLoc,(float)Math.sin(angle),(float)Math.cos(angle)-1f,pivot,radius);
-            float gazeGain=eyesEnabled?(cal==null?1f:cal.gazeRange/55f):0f;
-            GLES20.glUniform2f(gazeLoc,gazeGain*(tracking?gazeX:(float)Math.sin(t*.67f)*.15f),
-                gazeGain*(tracking?gazeY:(float)Math.sin(t*.49f)*.09f));
+            float gazeGain=eyes?(cal==null?1f:cal.gazeRange/55f):0f;
+            GLES20.glUniform2f(gazeLoc,gazeGain*smoothLookX,gazeGain*smoothLookY);
+            GLES20.glUniform2f(eyeDepthLoc,leftEyeDepth,rightEyeDepth);
+            float nx=.195f*(le[0]+re[0])+.61f*mo[0],ny=.195f*(le[1]+re[1])+.61f*mo[1];
+            if(valid&&cal.hasNose()){nx=cal.noseX;ny=cal.noseY;}
+            GLES20.glUniform2f(nosePointLoc,nx,ny);
+            if(neutral||(editingRig&&!eyesEnabled))GLES20.glUniform4f(noseLoc,0,0,0,0);
+            else GLES20.glUniform4fv(noseLoc,1,smoothUpper,0);
+            if(eyes)GLES20.glUniform4fv(lidsLoc,1,smoothUpper,4);
+            else GLES20.glUniform4f(lidsLoc,0,0,0,0);
 
             // Fade angular movement in the jaw-to-neck band, keep the torso still.
             boolean moving=valid&&useHead&&!still;
@@ -646,8 +727,8 @@ public final class Alien3DView extends GLSurfaceView {
                 boolean face=imported||mesh.facial;
                 GLES20.glUniform1f(lipLoc,face?jawOpen:0f);
                 GLES20.glUniform1f(mouthMorphWeightLoc,mesh.openMorph!=null?jawOpen:0f);
-                GLES20.glUniform2f(blinkMorphWeightLoc,neutral?0f:easedBlinkL,neutral?0f:easedBlinkR);
-                GLES20.glUniform4f(surfaceLoc,face?1f:0f,!imported||!nativeBlink?1f:0f,
+                GLES20.glUniform2f(blinkMorphWeightLoc,eyes?easedBlinkL:0f,eyes?easedBlinkR:0f);
+                GLES20.glUniform4f(surfaceLoc,face?1f:0f,!imported||mesh.blinkMorph==null?1f:0f,
                     classic&&mesh.jaw?-.3166667f/basisH:0f,imported&&!nativeMouth?1f:0f);
                 GLES20.glUniform2f(shapeMaskLoc,imported&&nativeRound?0f:1f,
                     imported&&nativeWide?0f:1f);
@@ -697,7 +778,10 @@ public final class Alien3DView extends GLSurfaceView {
         private void readModel() throws Exception {
             loaded=false;shown=null;attempted=depthOwner=null;
             loadedRevision=modelRevision;
-            knownVertices=0;nativeMouth=nativeBlink=nativeRound=nativeWide=false;
+            knownVertices=0;nativeMouth=nativeRound=nativeWide=false;
+            java.util.Arrays.fill(smoothUpper,0f);
+            smoothLookX=smoothLookY=0f;
+            depthOwner=null;
             easedYaw=easedPitch=easedRoll=easedBlinkL=easedBlinkR=easedSlide=easedSmileL=easedSmileR=0f;
             reference=null;
             meshes.clear();
@@ -767,7 +851,8 @@ public final class Alien3DView extends GLSurfaceView {
                             data.bin,0,data.views,data.accessors,vertexCount);
                     }
                     knownVertices+=vertexCount;
-                    nativeMouth|=lipDelta!=null;nativeBlink|=blinkDelta!=null;
+                    nativeMouth|=lipDelta!=null;
+                    if(blinkDelta!=null&&!hasMovement(blinkDelta))blinkDelta=null;
                     nativeRound|=roundDelta!=null;nativeWide|=wideDelta!=null;
                     // Les modèles intégrés utilisent déjà leurs pivots historiques dans le shader.
                     if(imported)scene.apply(data,i,attrs,positions,lipDelta,blinkDelta,roundDelta,wideDelta);
@@ -790,6 +875,10 @@ public final class Alien3DView extends GLSurfaceView {
             shown=custom;
         }
         private float minPX,maxPX,minPY,maxPY,minPZ,maxPZ;
+        private boolean hasMovement(float[] deltas){
+            for(float value:deltas)if(Math.abs(value)>1e-8f)return true;
+            return false;
+        }
         private void resetCustomBounds(){
             minPX=minPY=minPZ=Float.POSITIVE_INFINITY;
             maxPX=maxPY=maxPZ=Float.NEGATIVE_INFINITY;

@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private String engineName="Suivi facial";
     private TextView characterName,sceneName,renderMode,lipValue;
     private ProgressBar lipMeter;
+    private int nosePercent;
     private float lastPitchDegrees, trackedMouth,cameraRound,cameraWide,lastX=.5f,lastY=.5f,lastRoll;
     private long lastFaceMouthAt,frameTime,lastMeasurementText,lastFrame,lastMeter,lastScene;
     private boolean mouthMeasured,resumed,saver,micPermissionPending,cameraPermissionPending;
@@ -200,6 +201,17 @@ public final class MainActivity extends Activity {
                 model3D.setGaze(x,y);
                 stage.setGaze(activeCalibration.gaze(x),activeCalibration.gaze(y));
             }
+            @Override public void onUpperFace(float nx,float ny,float sl,float sr,float bl,float br,float wl,float wr){
+                if(!resumed||activeCalibration==null)return;
+                FaceCalibration cal=activeCalibration;
+                float x=cal.nose(nx),y=cal.nose(ny),left=cal.nose(sl),right=cal.nose(sr);
+                nosePercent=Math.round(100f*Math.max(Math.max(Math.abs(x),Math.abs(y)),Math.max(left,right)));
+                if(!cal.independentEyes){float both=(wl+wr)*.5f;wl=both;wr=both;}
+                // Le capteur est non retourné. Comme la prévisualisation caméra,
+                // l’avatar affiche l’œil gauche de l’utilisateur à gauche de l’écran.
+                stage.setUpperFace(x,y,right,left,cal.brow(br),cal.brow(bl),wr,wl);
+                model3D.setUpperFace(x,y,right,left,cal.brow(br),cal.brow(bl),wr,wl);
+            }
             @Override public void onPose(float x,float y,float roll,float mouth){
                 runOnUiThread(()->{
                     if(!resumed)return;
@@ -218,9 +230,9 @@ public final class MainActivity extends Activity {
                     float l=cal==null?leftBlink:cal.blink(leftBlink);
                     float r=cal==null?rightBlink:cal.blink(rightBlink);
                     if(cal!=null&&!cal.independentEyes){float both=(l+r)*.5f;l=both;r=both;}
-                    stage.updateExpression(cal.head(yaw),cal.head(cal.reverseVertical?-pitch:pitch),l,r);
+                    stage.updateExpression(cal.head(yaw),cal.head(cal.reverseVertical?-pitch:pitch),r,l);
                     model3D.setExpression(cal==null?yaw:cal.head(yaw),
-                        cal==null?pitch:cal.head(pitch),l,r);
+                        cal==null?pitch:cal.head(pitch),r,l);
                 });
             }
             @Override public void onCheeksAndLips(float left,float right,float pucker,boolean lipContours){
@@ -245,7 +257,7 @@ public final class MainActivity extends Activity {
                         String right=rightOpen<0f?"N/D":Math.round(rightOpen*100f)+"%";
                         String smileText=smile<0f?"N/D":Math.round(smile*100f)+"%";
                         faceDiagnostics.setText("VISAGE DÉTECTÉ • Œil G "+left+" • Œil D "+right
-                            +" • Bouche "+Math.round(mouth*100f)+"% • Sourire "+smileText
+                            +" • Nez "+nosePercent+" % • Bouche "+Math.round(mouth*100f)+"% • Sourire "+smileText
                             +" • Haut/bas "+Math.round(lastPitchDegrees)+"°");
                     }
                 });
@@ -268,6 +280,7 @@ public final class MainActivity extends Activity {
     }
     private void clearFace(){
         lastFaceMouthAt=frameTime=0;lastX=lastY=.5f;lastRoll=trackedMouth=cameraRound=cameraWide=0f;mouthMeasured=false;
+        nosePercent=0;
         stage.clearTracking();model3D.clearTracking();
         if(faceDiagnostics.getVisibility()==View.VISIBLE)
             faceDiagnostics.setText("En attente du visage");

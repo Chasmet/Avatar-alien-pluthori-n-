@@ -11,10 +11,7 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.View;
 
-/**
- * Local layered video-stage prototype. Background scenery and atmospheric
- * animation are rendered on-device; portraits remain non-rigged placeholders.
- */
+/** Composition locale du décor, de ses effets et du portrait animé. */
 public final class AlienStageView extends View {
     private Bitmap characterBitmap, sceneBitmap;
     private final PortraitAnimator portraitAnimator=new PortraitAnimator();
@@ -25,6 +22,12 @@ public final class AlienStageView extends View {
     }
     private float gazeX,gazeY;
     public void setGaze(float x,float y){gazeX=x;gazeY=y;}
+    private float noseX,noseY,sneerL,sneerR,browL,browR,wideL,wideR;
+    public void setUpperFace(float nx,float ny,float sl,float sr,float bl,float br,float wl,float wr){
+        noseX=nx;noseY=ny;sneerL=sl;sneerR=sr;
+        browL=bl;browR=br;wideL=wl;wideR=wr;
+        if(!show3D)postInvalidateOnAnimation();
+    }
     private volatile float spokenRound,spokenWide;
     public void setLipCorners(float left,float right,float slide){
         smileLeft=left;smileRight=right;lipSlide=slide;
@@ -32,6 +35,7 @@ public final class AlienStageView extends View {
     public void clearTracking(){
         faceFound=false;
         headX=headY=.5f;headRoll=headPitch=headYaw=eyeLeft=eyeRight=mouthOpen=0f;
+        setUpperFace(0,0,0,0,0,0,0,0);
         setGaze(0f,0f);setLipCorners(0f,0f,0f);setCheeksAndLips(0f,0f,0f,false);
         postInvalidateOnAnimation();
     }
@@ -118,7 +122,9 @@ public final class AlienStageView extends View {
     }
     public void updateExpression(float yaw,float pitch,float blinkLeft,float blinkRight){
         headYaw+=(yaw-headYaw)*.35f;headPitch+=(pitch-headPitch)*.35f;
-        eyeLeft+=(blinkLeft-eyeLeft)*.42f;eyeRight+=(blinkRight-eyeRight)*.42f;
+        // Un clin d’œil peut durer moins de deux mesures de caméra.
+        eyeLeft+=(blinkLeft-eyeLeft)*(blinkLeft>eyeLeft?.92f:.72f);
+        eyeRight+=(blinkRight-eyeRight)*(blinkRight>eyeRight?.92f:.72f);
         postInvalidateOnAnimation();
     }
     public void setMouth(float value,float round,float wide){
@@ -154,16 +160,19 @@ public final class AlienStageView extends View {
             c.translate(portrait.left,portrait.top);
             c.scale(portrait.width()/characterBitmap.getWidth(),
                     portrait.height()/characterBitmap.getHeight());
-            // Le maillage transforme la texture originale plutot qu'un point noir dessine.
+            boolean eyes=animateEyes&&freshFace;
+            portraitAnimator.setUpperFace(freshFace?noseX:0f,freshFace?noseY:0f,
+                freshFace?sneerL:0f,freshFace?sneerR:0f,eyes?browL:0f,eyes?browR:0f,
+                eyes?wideL:0f,eyes?wideR:0f);
             portraitAnimator.draw(c,characterBitmap,selectedCharacter,
                 animateMouth?mouthOpen:0f,turn,tilt,
-                animateEyes&&freshFace?eyeLeft:0f,
-                animateEyes&&freshFace?eyeRight:0f,
+                eyes?eyeLeft:0f,
+                eyes?eyeRight:0f,
                 animateMouth&&freshFace?cheekLeft:0f,animateMouth&&freshFace?cheekRight:0f,
                 Math.max(animateMouth&&freshFace?rounded:0f,spokenRound),spokenWide,animateMouth&&freshFace?smileLeft:0f,
                 animateMouth&&freshFace?smileRight:0f,animateMouth&&freshFace?lipSlide:0f,
-                animateEyes&&freshFace?gazeX:0f,animateEyes&&freshFace?gazeY:0f,
-                animateMouth||animateEyes||followHead);
+                eyes?gazeX:0f,eyes?gazeY:0f,
+                animateMouth||animateEyes||followHead||freshFace);
             c.restore();
         }
         if(animate&&selectedScene<AlienData.FIRST_LIVE)atmosphere.renderFront(c,w,h,selectedScene,selectedMode,intensity,saveBattery);

@@ -15,6 +15,19 @@ public final class FaceCalibration {
     public float neutralMouth=0f,openMouthReference=1f;
     // Les positions sont normalisées X gauche->droite et Y bas->haut.
     public float leftX=.375f,leftY=.705f,rightX=.625f,rightY=.705f,mouthX=.50f,mouthY=.54f;
+    // Repère facultatif. Les anciens GLB restent animés avec les trois points
+    // historiques. Déplacer le nez ne doit jamais recréer la calibration orale.
+    float noseX,noseY;
+    private boolean nosePinned;
+    public int noseRange=65, browRange=65;
+    boolean hasNose(){
+        return nosePinned && noseX>leftX && noseX<rightX &&
+            noseY>mouthY && noseY<Math.min(leftY,rightY);
+    }
+    boolean invalidNose(){return nosePinned&&!hasNose();}
+    void resetNose(){nosePinned=false;pointRevision++;}
+    float nose(float value){return Math.max(-1f,Math.min(1f,value*noseRange/65f));}
+    float brow(float value){return Math.max(-1f,Math.min(1f,value*browRange/65f));}
     private final String key;
     public volatile boolean autoRig;
     private volatile boolean manualRig;
@@ -25,9 +38,10 @@ public final class FaceCalibration {
     void detected(float[] values){
         leftX=values[0];leftY=values[1];rightX=values[2];rightY=values[3];
         mouthX=values[4];mouthY=values[5];
-        manualRig=false;autoRig=true;pointRevision++;
+        manualRig=false;autoRig=true;nosePinned=false;pointRevision++;
     }
     private void writePoints(JSONObject j)throws Exception{
+        j.put("nosePinned",nosePinned).put("noseX",noseX).put("noseY",noseY);
         j.put("leftX",leftX).put("leftY",leftY).put("rightX",rightX).put("rightY",rightY)
             .put("mouthX",mouthX).put("mouthY",mouthY).put("autoRig",autoRig).put("manualRig",manualRig);
     }
@@ -64,6 +78,11 @@ public final class FaceCalibration {
             f.mouthMax=limit(j.optInt("mouthMax",65),0,100);
             f.eyeSensitivity=limit(j.optInt("eyeSensitivity",80),0,100);
             f.gazeRange=limit(j.optInt("gazeRange",55),0,100);
+            f.noseRange=limit(j.optInt("noseRange",65),0,100);
+            f.browRange=limit(j.optInt("browRange",65),0,100);
+            f.noseX=clamp((float)j.optDouble("noseX",.5));
+            f.noseY=clamp((float)j.optDouble("noseY",.6));
+            f.nosePinned=j.optBoolean("nosePinned",false);
             f.smoothing=limit(j.optInt("smoothing",70),0,100);
             f.headRange=limit(j.optInt("headRange",65),0,100);
             f.independentEyes=j.optBoolean("independentEyes",true);
@@ -88,6 +107,7 @@ public final class FaceCalibration {
             JSONObject j=new JSONObject();
             j.put("mode",mode).put("mouthSensitivity",mouthSensitivity).put("mouthMax",mouthMax)
                 .put("eyeSensitivity",eyeSensitivity).put("gazeRange",gazeRange)
+                .put("noseRange",noseRange).put("browRange",browRange)
                 .put("smoothing",smoothing).put("headRange",headRange)
                 .put("independentEyes",independentEyes).put("reverseVertical",reverseVertical)
                 .put("leftX",leftX).put("leftY",leftY)
@@ -131,6 +151,8 @@ public final class FaceCalibration {
     public float[] point(int which){
         if(which==0)return new float[]{leftX,leftY};
         if(which==1)return new float[]{rightX,rightY};
+        if(which==3)return nosePinned?new float[]{noseX,noseY}:new float[]{
+            .195f*(leftX+rightX)+.61f*mouthX,.195f*(leftY+rightY)+.61f*mouthY};
         return new float[]{mouthX,mouthY};
     }
     public float[] effectivePoint(int which){
@@ -139,6 +161,10 @@ public final class FaceCalibration {
         return result;
     }
     public void fillEffectivePoint(int which,float[] result){
+        if(which==3){
+            float[] n=point(3);
+            result[0]=n[0];result[1]=n[1];return;
+        }
         float cx=which==0?leftX:which==1?rightX:mouthX;
         float cy=which==0?leftY:which==1?rightY:mouthY;
         float dx=which==0?.375f:which==1?.625f:.50f;
@@ -148,6 +174,11 @@ public final class FaceCalibration {
     }
     public void setPoint(int which,float x,float y){
         x=clamp(x);y=clamp(y);
+        if(which==3){
+            if(!hasRig())return;
+            nosePinned=true;noseX=x;noseY=y;pointRevision++;
+            return;
+        }
         if(key.startsWith("face_cal_v1_import_")){
             autoRig=false;manualRig=true;mode=MANUAL;pointRevision++;
         }

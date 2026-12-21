@@ -61,6 +61,8 @@ final class MediaPipeTracker implements AutoCloseable {
         f.pitch = degrees(Math.atan2(m[9],Math.hypot(m[8],m[10])));
         f.roll = -degrees(Math.atan2(m[1],m[0]));
         float close = 0f, squintL = 0f, squintR = 0f;
+        float inner=0f,outerL=0f,outerR=0f,downL=0f,downR=0f;
+        FaceSignals.Frame upper=f.upper;
         for (Category c : result.faceBlendshapes().get().get(0)) {
             float score = c.score();
             switch (c.categoryName()) {
@@ -72,6 +74,15 @@ final class MediaPipeTracker implements AutoCloseable {
                 case "mouthSmileRight" -> f.smileRight = score;
                 case "mouthLeft" -> f.slide += score;
                 case "mouthRight" -> f.slide -= score;
+                case "browInnerUp" -> inner=score;
+                case "browOuterUpLeft" -> outerL=score;
+                case "browOuterUpRight" -> outerR=score;
+                case "browDownLeft" -> downL=score;
+                case "browDownRight" -> downR=score;
+                case "eyeWideLeft" -> upper.wideL=score;
+                case "eyeWideRight" -> upper.wideR=score;
+                case "noseSneerLeft" -> upper.sneerL=score;
+                case "noseSneerRight" -> upper.sneerR=score;
                 case "eyeBlinkLeft" -> f.blinkLeft = score;
                 case "eyeBlinkRight" -> f.blinkRight = score;
                 case "cheekSquintLeft" -> squintL = score;
@@ -99,12 +110,39 @@ final class MediaPipeTracker implements AutoCloseable {
         if(!(span>=11f && length>=4f && f.span>0f))return null;
         f.mouth=FaceContinuity.jaw(gap/span,f.mouth,close);
         // Anatomical left/right in the unmirrored sensor image.
-        f.blinkLeft=FaceContinuity.blink(f.blinkLeft,eyeRatio(points,362,263,385,380,386,374,w,h));
-        f.blinkRight=FaceContinuity.blink(f.blinkRight,eyeRatio(points,33,133,160,144,159,145,w,h));
+        float gapL=eyeRatio(points,362,263,385,380,386,374,w,h);
+        float gapR=eyeRatio(points,33,133,160,144,159,145,w,h);
+        f.blinkLeft=FaceSignals.blink(FaceContinuity.blink(f.blinkLeft,gapL),gapL,f.yaw);
+        f.blinkRight=FaceSignals.blink(FaceContinuity.blink(f.blinkRight,gapR),gapR,f.yaw);
+        upper.browL=FaceSignals.brow(inner,outerL,downL);
+        upper.browR=FaceSignals.brow(inner,outerR,downR);
+        upper.wideL=FaceSignals.widened(upper.wideL,gapL,f.blinkLeft);
+        upper.wideR=FaceSignals.widened(upper.wideR,gapR,f.blinkRight);
+        if(points.size()>=478){
+            iris(upper,points,33,133,468,w,h,f.blinkRight);
+            iris(upper,points,362,263,473,w,h,f.blinkLeft);
+        }
+        upper.gaze(f.gazeX,f.gazeY,f.blinkLeft,f.blinkRight);
+        f.gazeX=upper.gazeX;
+        f.gazeY=upper.gazeY;
+        // Les coins restent stables quand les paupières se ferment. Convertir
+        // la profondeur normalisée à l'échelle de la largeur de l'image.
+        NormalizedLandmark a=points.get(33),b=points.get(133),c=points.get(362),d=points.get(263);
+        NormalizedLandmark tip=points.get(1),left=points.get(327),right=points.get(98);
+        upper.nose3D((a.x()+b.x())*w*.5f,(a.y()+b.y())*h*.5f,(a.z()+b.z())*w*.5f,
+            (c.x()+d.x())*w*.5f,(c.y()+d.y())*h*.5f,(c.z()+d.z())*w*.5f,
+            tip.x()*w,tip.y()*h,tip.z()*w,
+            left.x()*w,left.y()*h,left.z()*w,right.x()*w,right.y()*h,right.z()*w,
+            m[8],-m[9],-m[10]);
         f.cheekLeft = Math.max(squintL,f.smileLeft*.55f);
         f.cheekRight = Math.max(squintR,f.smileRight*.55f);
         f.smile = Math.max(f.smileLeft,f.smileRight);
         return f;
+    }
+    private static void iris(FaceSignals.Frame upper,List<NormalizedLandmark> p,
+                             int first,int second,int center,int w,int h,float blink){
+        NormalizedLandmark a=p.get(first),b=p.get(second),i=p.get(center);
+        upper.iris(a.x()*w,a.y()*h,b.x()*w,b.y()*h,i.x()*w,i.y()*h,blink);
     }
     private static float lipGap(List<NormalizedLandmark> points,int top,int bottom,int w,int h,float nx,float ny){
         NormalizedLandmark a=points.get(top), b=points.get(bottom);
@@ -125,6 +163,6 @@ final class MediaPipeTracker implements AutoCloseable {
         return (float)Math.hypot((a.x()-b.x())*w,(a.y()-b.y())*h);
     }
     private static float degrees(double radians){return (float)Math.toDegrees(radians);}
-    static final class Frame extends FaceContinuity.Sample {}
+    static final class Frame extends FaceTracker.TrackingSample {}
     @Override public void close(){landmarker.close();}
 }

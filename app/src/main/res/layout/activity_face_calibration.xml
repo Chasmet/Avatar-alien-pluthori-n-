@@ -21,7 +21,7 @@
         <Button android:id="@+id/calLipTab" style="@style/StudioButton"
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1" android:layout_margin="2dp"
-            android:textSize="13sp" android:text="Mes lèvres"/>
+            android:textSize="13sp" android:text="Mon visage"/>
         <Button android:id="@+id/calRigTab" style="@style/StudioButton"
             android:layout_width="0dp" android:layout_height="wrap_content"
             android:layout_weight="1.25" android:layout_margin="2dp"
@@ -81,7 +81,7 @@
           <Button android:id="@+id/calRigPreview" style="@style/StudioButton"
               android:layout_width="0dp" android:layout_height="wrap_content"
               android:layout_weight="1.65" android:layout_margin="2dp" android:padding="4dp"
-              android:textSize="12sp" android:text="Tester yeux et bouche"/>
+              android:textSize="12sp" android:text="Tester le visage"/>
         </LinearLayout>
         <TextView android:id="@+id/calPointInfo" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:gravity="center"
@@ -97,6 +97,11 @@
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
               android:layout_weight="1" android:layout_height="wrap_content"
               android:text="Œil D" android:contentDescription="Œil à droite de l’écran" android:textSize="12sp"/>
+          <Button android:id="@+id/calSelectNose" style="@style/StudioButton"
+              android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
+              android:layout_weight="1" android:layout_height="wrap_content"
+              android:text="Nez" android:contentDescription="Pointe du nez, appui long pour la position automatique"
+              android:textSize="12sp"/>
           <Button android:id="@+id/calSelectMouth" style="@style/StudioButton"
               android:layout_margin="2dp" android:padding="4dp" android:minWidth="0dp" android:layout_width="0dp"
               android:layout_weight="1" android:layout_height="wrap_content"

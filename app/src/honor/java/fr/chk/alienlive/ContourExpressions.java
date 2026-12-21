@@ -7,7 +7,8 @@ import java.util.List;
 final class ContourExpressions {
     private float ux, uy, scale, originX, originY;
     private float neutralWidth, neutralLeft, neutralRight;
-    private boolean hasLeft, hasRight;
+    private boolean hasLeft, hasRight, eyesAligned;
+    private float restBrowL,restBrowR,gapL,gapR;
     private long previous;
     boolean lipContours;
     float mouth, rounded, cheekLeft, cheekRight;
@@ -16,7 +17,8 @@ final class ContourExpressions {
     void reset() {
         previous = 0;
         neutralWidth = mouth = rounded = cheekLeft = cheekRight = 0f;
-        hasLeft = hasRight = false;
+        hasLeft = hasRight = eyesAligned = false;
+        restBrowL=restBrowR=gapL=gapR=0f;
         eyeLeft = eyeRight = -1f;
     }
 
@@ -28,8 +30,10 @@ final class ContourExpressions {
         float dt = previous == 0 ? 50f : Math.max(1f, Math.min(150f, now - previous));
         previous = now;
         boolean aligned = align(leftEye, rightEye);
-        eyeLeft = openness(leftEye, leftProbability, aligned, yaw);
-        eyeRight = openness(rightEye, rightProbability, aligned, yaw);
+        eyesAligned=aligned;
+        gapL=gapR=0f;
+        eyeLeft = openness(leftEye, leftProbability, aligned, yaw,true);
+        eyeRight = openness(rightEye, rightProbability, aligned, yaw,false);
         float opening = 0f, pucker = 0f, liftL = 0f, liftR = 0f;
         boolean frontal = aligned && Math.abs(yaw) < 24f && Math.abs(pitch) < 22f;
         lipContours = false;
@@ -76,6 +80,36 @@ final class ContourExpressions {
         cheekRight += (liftR - cheekRight) * gain(dt, 65f);
     }
 
+    // Aucun centre d'iris fourni par ML Kit : conserver un regard centré.
+    // Les contours permettent néanmoins de suivre les paupières et le nez.
+    void upperFace(FaceSignals.Frame result,List<PointF> leftBrow,List<PointF> rightBrow,
+                   List<PointF> bottom,float yaw,float pitch,float blinkL,float blinkR){
+        if(!eyesAligned||Math.abs(yaw)>26f||Math.abs(pitch)>24f)return;
+        result.wideL=FaceSignals.widened(0f,gapL,blinkL);
+        result.wideR=FaceSignals.widened(0f,gapR,blinkR);
+        if(!leftBrow.isEmpty()){
+            float lift=-down(leftBrow.get(leftBrow.size()/2));
+            if(restBrowL==0f)restBrowL=lift;
+            result.browL=brow(lift-restBrowL);
+        }
+        if(!rightBrow.isEmpty()){
+            float lift=-down(rightBrow.get(rightBrow.size()/2));
+            if(restBrowR==0f)restBrowR=lift;
+            result.browR=brow(lift-restBrowR);
+        }
+        if(bottom.size()<3||scale<22f)return;
+        // NOSE_BOTTOM fournit le centre en premier, puis les deux ailes.
+        PointF center=bottom.get(0),a=bottom.get(1),b=bottom.get(2);
+        PointF left=along(a)>along(b)?a:b,right=left==a?b:a;
+        float y=down(center);
+        // Compensation de premier ordre de la saillie du nez en projection 2D.
+        result.nose(-along(center)+.31f*(float)Math.tan(Math.toRadians(yaw)),
+            -y-.31f*(float)Math.sin(Math.toRadians(pitch)),y-down(left),y-down(right));
+    }
+    private static float brow(float lift){
+        return Math.copySign(clamp((Math.abs(lift)-.014f)/.10f),lift);
+    }
+
     private boolean align(List<PointF> a, List<PointF> b) {
         if (a.size() < 4 || b.size() < 4) return false;
         float ax = 0, ay = 0, bx = 0, by = 0;
@@ -102,7 +136,7 @@ final class ContourExpressions {
         }
         return weight > 0f ? sum / weight : fallback;
     }
-    private float openness(List<PointF> points, Float probability, boolean aligned, float yaw) {
+    private float openness(List<PointF> points, Float probability, boolean aligned, float yaw,boolean left) {
         boolean classified = probability != null && probability >= 0f;
         if (!aligned || points.size() < 4 || Math.abs(yaw) > 35f)
             return classified ? clamp(probability) : -1f;
@@ -111,7 +145,9 @@ final class ContourExpressions {
             float x = along(p), y = down(p);
             l = Math.min(l,x); r = Math.max(r,x); top = Math.min(top,y); bottom = Math.max(bottom,y);
         }
-        float geometry = clamp(((bottom-top)/Math.max(.01f,r-l) - .09f)/.24f);
+        float gap=(bottom-top)/Math.max(.01f,r-l);
+        if(left)gapL=gap;else gapR=gap;
+        float geometry = clamp((gap - .09f)/.24f);
         return classified ? geometry*.45f + clamp(probability)*.55f : geometry;
     }
     private static float gain(float dt, float tau) { return (float)-Math.expm1(-dt/tau); }

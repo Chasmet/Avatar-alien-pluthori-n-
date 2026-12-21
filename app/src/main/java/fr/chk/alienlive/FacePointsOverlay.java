@@ -29,8 +29,8 @@ public final class FacePointsOverlay extends View {
     private float modelAspect,downX,downY,grabX,grabY;
     private boolean pressedHandle,moving,placeSelected;
     private boolean precision=false,pinching=false;
-    private static final int[] COLORS={0xFF67E8F9,0xFF67E8F9,0xFFFFA5D4};
-    private static final String[] LABELS={"G","D","B"};
+    private static final int[] COLORS={0xFF67E8F9,0xFF67E8F9,0xFFFFA5D4,0xFFFFCD82};
+    private static final String[] LABELS={"G","D","B","N"};
 
     public FacePointsOverlay(Context context){
         super(context);
@@ -46,8 +46,16 @@ public final class FacePointsOverlay extends View {
     public boolean isPrecision(){return precision;}
     public int selectedPoint(){return selected;}
     public float zoom(){return zoom;}
+    private boolean showNose;
+    void setNoseVisible(boolean enabled){
+        if(showNose==enabled)return;
+        showNose=enabled;
+        if(!enabled&&selected==3){selected=2;placeSelected=false;dragging=-1;}
+        invalidate();
+    }
+    private int pointCount(){return showNose&&modelAspect>0f&&settings!=null&&settings.hasRig()?4:3;}
     public void selectPoint(int point){
-        if(point>=0&&point<=2){selected=point;placeSelected=true;invalidate();}
+        if(point>=0&&point<pointCount()){selected=point;placeSelected=true;invalidate();}
     }
     /** L'aspect est celui des sommets transformés de la scène, pas celui de l'écran. */
     public void setModelAspect(float aspect){
@@ -127,11 +135,11 @@ public final class FacePointsOverlay extends View {
         if(settings==null)return;
         float[] l=settings.point(0),rPoint=settings.point(1);
         float separation=Math.abs(l[0]-rPoint[0])*modelW()*zoom;
-        for(int i=0;i<3;i++){
+        for(int i=0;i<pointCount();i++){
             float[] point=settings.point(i);
             float px=screenX(point[0]),py=screenY(point[1]);
             boolean active=precision&&selected==i;
-            float r=limit(separation*.19f,6f*density,(active?15f:11f)*density);
+            float r=limit(separation*(i==3?.115f:.19f),6f*density,(active?15f:11f)*density);
             // Contour noir pour que les repères soient visibles sur une peau claire.
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(3.5f*density);paint.setColor(0xE9000015);
@@ -147,7 +155,7 @@ public final class FacePointsOverlay extends View {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0xE9000015);
             float lx=px+(i==0?-1f:1f)*(r+6f*density);
-            float ly=py+(i==2?1f:-1f)*(r+6f*density);
+            float ly=py+(i==3?0f:i==2?1f:-1f)*(r+6f*density);
             canvas.drawCircle(lx,ly,9f*density,paint);
             paint.setColor(active?0xFF62E7C3:Color.WHITE);
             paint.setTextSize(11f*density);
@@ -158,7 +166,7 @@ public final class FacePointsOverlay extends View {
             paint.setStyle(Paint.Style.FILL);
             paint.setTextAlign(Paint.Align.LEFT);
             paint.setTextSize(11f*density);paint.setColor(0xFFE6D6FF);
-            canvas.drawText("GLISSER LES POINTS G / D / B",8f*density,
+            canvas.drawText(pointCount()==4?"GLISSER LES POINTS G / D / N / B":"GLISSER LES POINTS G / D / B",8f*density,
                 getHeight()-12f*density,paint);
         }
     }
@@ -178,7 +186,7 @@ public final class FacePointsOverlay extends View {
             grabX=grabY=0f;
             float min=Float.MAX_VALUE;
             int nearest=-1;
-            for(int i=0;i<3;i++){
+            for(int i=0;i<pointCount();i++){
                 float[] p=settings.point(i);
                 float dx=event.getX()-screenX(p[0]),dy=event.getY()-screenY(p[1]);
                 float dist=dx*dx+dy*dy;

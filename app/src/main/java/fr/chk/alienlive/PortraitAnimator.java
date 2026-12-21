@@ -7,12 +7,8 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Shader;
 
-/**
- * Deformation 2D locale du visage, sans API externe.
- * Un portrait fixe ne possede pas de rig facial : le maillage restitue une
- * ouverture de machoire et un clignement approximes. Ce n'est pas du
- * lip-sync phoneme par phoneme ni un avatar 3D.
- */
+/** Animation locale du portrait. Les paupières, les iris, les arcades et le
+ * nez suivent les mesures caméra sur la texture originale. */
 public final class PortraitAnimator {
     private static final int COLS=44, ROWS=60;
     private final float[] vertices=new float[(COLS+1)*(ROWS+1)*2];
@@ -29,8 +25,14 @@ public final class PortraitAnimator {
     // Les commissures du Sage et du Gardien sont plus basses que le centre.
     private static final float[] CURVE={.00f,.19f,.17f,.065f,.025f,0f};
     private static final float[] SLOPE={.024f,-.044f,-.021f,.005f,.068f,0f};
-    private static final float[] EYE_L={.392f,.552f,.621f,.538f,.389f,.365f};
-    private static final float[] EYE_R={.626f,.787f,.874f,.797f,.621f,.635f};
+    // Repères dans chaque image (origine en haut à gauche). Les deux
+    // pupilles sont à des hauteurs différentes sur les visages de trois quarts.
+    private static final float[] FIRST_X={.383f,.553f,.623f,.530f,.392f,.365f};
+    private static final float[] FIRST_Y={.446f,.340f,.383f,.464f,.377f,.46f};
+    private static final float[] SECOND_X={.628f,.787f,.863f,.793f,.615f,.635f};
+    private static final float[] SECOND_Y={.453f,.357f,.413f,.466f,.391f,.46f};
+    private static final float[] NOSE_X={.500f,.72f,.80f,.69f,.50f,.50f};
+    private static final float[] NOSE_Y={.529f,.452f,.493f,.588f,.443f,.546f};
     private static final float[] EYES_Y={.450f,.345f,.385f,.465f,.385f,.46f};
 
     public PortraitAnimator(){
@@ -47,13 +49,10 @@ public final class PortraitAnimator {
     private int maskSlot=-1;
     private final float[] horizontalMask=new float[COLS+1],
         cheekAtRightMask=new float[COLS+1],
-        cheekAtLeftMask=new float[COLS+1],
-        leftEyeMask=new float[COLS+1],
-        rightEyeMask=new float[COLS+1];
+        cheekAtLeftMask=new float[COLS+1];
     private final float[] jawMask=new float[ROWS+1],
         cheekBandMask=new float[ROWS+1],
         lipBandYMask=new float[ROWS+1],
-        eyeBandMask=new float[ROWS+1],
         faceMask=new float[ROWS+1];
     private void prepareMasks(int slot,float mx,float my,float eyeY){
         if(slot==maskSlot)return;
@@ -62,8 +61,6 @@ public final class PortraitAnimator {
             horizontalMask[i]=gauss(u-mx,.20f);
             cheekAtRightMask[i]=gauss(u-(mx-.13f),.09f);
             cheekAtLeftMask[i]=gauss(u-(mx+.13f),.09f);
-            leftEyeMask[i]=gauss(u-EYE_L[slot],.078f);
-            rightEyeMask[i]=gauss(u-EYE_R[slot],.078f);
         }
         for(int j=0;j<=ROWS;j++){
             float v=j/(float)ROWS;
@@ -75,11 +72,99 @@ public final class PortraitAnimator {
                       +.16f*gauss(v-(my+.125f),.122f);
             cheekBandMask[j]=gauss(v-(my+eyeY)*.5f,.064f);
             lipBandYMask[j]=gauss(v-my,.042f);
-            eyeBandMask[j]=gauss(v-eyeY,.048f);
             faceMask[j]=gauss(v-.48f,.29f);
         }
         maskSlot=slot;
     }
+    // Le maillage de la mâchoire et ses points de contrôle restent intacts.
+    // Les triangles sont subdivisés sans recalculer la courbe des lèvres.
+    private static final int SUB=3,DETAIL_X=COLS*SUB,DETAIL_Y=ROWS*SUB;
+    private final float[] detail=new float[(DETAIL_X+1)*(DETAIL_Y+1)*2];
+    private float noseX,noseY,sneerL,sneerR,browL,browR,wideL,wideR,upperMotion;
+    private static float signed(float x){return Math.max(-1f,Math.min(1f,x));}
+    public void setUpperFace(float nx,float ny,float sl,float sr,float bl,float br,float wl,float wr){
+        noseX=signed(nx);noseY=signed(ny);
+        sneerL=clamp(sl);sneerR=clamp(sr);
+        browL=signed(bl);browR=signed(br);wideL=clamp(wl);wideR=clamp(wr);
+        upperMotion=Math.abs(noseX)+Math.abs(noseY)+sneerL+sneerR+Math.abs(browL)+Math.abs(browR)+wideL+wideR;
+    }
+    private void subdivide(){
+        int stride=2*(COLS+1),p=0;
+        for(int j=0;j<=DETAIL_Y;j++){
+            int row=Math.min(ROWS-1,j/SUB);
+            float fy=(j-row*SUB)/(float)SUB;
+            for(int i=0;i<=DETAIL_X;i++){
+                int col=Math.min(COLS-1,i/SUB);
+                float fx=(i-col*SUB)/(float)SUB;
+                int a=row*stride+2*col,b=a+(fx>=fy?2:stride),c=a+stride+2;
+                float high=Math.max(fx,fy),low=Math.min(fx,fy);
+                detail[p++]=vertices[a]*(1-high)+vertices[b]*(high-low)+vertices[c]*low;
+                detail[p++]=vertices[a+1]*(1-high)+vertices[b+1]*(high-low)+vertices[c+1]*low;
+            }
+        }
+    }
+    private static float band(float distance,float inner,float outer){
+        float t=clamp((outer-Math.abs(distance))/(outer-inner));
+        return t*t*(3-2*t);
+    }
+    private static int first(float center,float radius,int steps){
+        return Math.max(0,(int)((center-radius)*steps));
+    }
+    private static int last(float center,float radius,int steps){
+        return Math.min(steps,(int)((center+radius)*steps));
+    }
+    // Chacun des masques est calculé dans le repère local de l’œil en unités
+    // d’écart pupillaire. Une fermeture suspend le regard et le soulèvement.
+    private void eye(int w,int h,float cx,float cy,float dx,float dy,float blink,
+                     float brow,float wide,float gx,float gy){
+        int lo=first(cx,dx*.38f,DETAIL_X),hi=last(cx,dx*.38f,DETAIL_X);
+        int end=last(cy,dy*.26f,DETAIL_Y);
+        float open=1f-blink;
+        wide*=open;
+        float moveX=signed(gx)*.068f*open;
+        float moveY=-signed(gy)*.035f*open;
+        for(int j=first(cy,dy*.52f,DETAIL_Y);j<=end;j++){
+            float y=(j/(float)DETAIL_Y-cy)/dy;
+            float lid=band(y,.071f,.252f)*((.015f-y)*.90f*blink+(y-.024f)*.29f*wide);
+            float iris=band(y,.023f,.153f);
+            float arch=-(brow<0?.045f:.077f)*brow*band(y+.301f,.041f,.186f);
+            int k=(j*(DETAIL_X+1)+lo)*2;
+            for(int i=lo;i<=hi;i++,k+=2){
+                float x=(i/(float)DETAIL_X-cx)/dx;
+                float focus=iris*band(x,.025f,.24f);
+                float lids=lid*band(x,.097f,.274f);
+                float forehead=arch*band(x,.11f,.38f);
+                detail[k]+=dx*w*moveX*focus;
+                detail[k+1]+=dy*h*(lids+moveY*focus+forehead);
+            }
+        }
+    }
+    private void nose(int w,int h,int slot,float dx,float dy){
+        if(Math.abs(noseX)+Math.abs(noseY)+sneerL+sneerR<.0001f)return;
+        float cx=NOSE_X[slot],cy=NOSE_Y[slot];
+        int lo=first(cx,.41f*dx,DETAIL_X),hi=last(cx,.41f*dx,DETAIL_X);
+        // Une bande fixe au-dessus des lèvres empêche tout mouvement parasite
+        // du dessin de la bouche, même pendant un sourire ou un retroussement.
+        float stop=MOUTH_Y[slot]-.020f;
+        int end=last(cy,Math.min(dy*.30f,stop-cy),DETAIL_Y);
+        for(int j=first(cy,dy*.272f,DETAIL_Y);j<=end;j++){
+            float v=j/(float)DETAIL_Y,y=(v-cy)/dy;
+            float cut=clamp((stop-v)/(.17f*dy));
+            cut*=cut*(3-2*cut);
+            float bridge=band(y,.038f,y<0?.272f:.30f)*cut;
+            float wing=band(y-.012f,.02f,.21f)*cut;
+            int k=(j*(DETAIL_X+1)+lo)*2;
+            for(int i=lo;i<=hi;i++,k+=2){
+                float x=(i/(float)DETAIL_X-cx)/dx;
+                float nose=bridge*band(x,.09f,.39f);
+                float l=sneerL*wing*band(x-.15f,.024f,.21f);
+                float r=sneerR*wing*band(x+.15f,.024f,.21f);
+                detail[k]+=w*dx*(.061f*noseX*nose+.026f*(l-r));
+                detail[k+1]-=h*dy*(.049f*noseY*nose+.044f*(l+r));
+            }
+        }
+    }
+
     public void draw(Canvas canvas,Bitmap bitmap,int character,float mouth,
                      float yaw,float pitch,float leftBlink,float rightBlink,float cheekL,float cheekR,
                      float pucker,float wide,float smileLeft,float smileRight,float slide,float gazeX,float gazeY,boolean enabled) {
@@ -115,15 +200,6 @@ public final class PortraitAnimator {
                 x+=.035f*slide*lipBand;
                 y-=.020f*lift+.007f*smile*lipBand;
                 x+=(u-mx)*lipBand*(.19f*smile-.42f*pucker+.34f*wide*(1f-pucker));
-                // Contraction locale des paupieres avec souplesse.
-                float leftEye=leftEyeMask[i];
-                float rightEye=rightEyeMask[i];
-                float eyeBand=eyeBandMask[j];
-                float closure=eyeBand*(leftEye*right+rightEye*left);
-                y+=closure*(eyeY-v)*.94f;
-                float eyeMask=eyeBand*(leftEye*(1f-right)+rightEye*(1f-left));
-                x+=gazeX*.010f*eyeMask;
-                y-=gazeY*.007f*eyeMask;
                 // Perspective 2.5D subtile, impossible de remplacer une vraie tete 3D.
                 float face=faceMask[j];
                 x+=headYaw*face*(.020f+(u-.5f)*.040f);
@@ -131,7 +207,16 @@ public final class PortraitAnimator {
                 vertices[p++]=x*w;vertices[p++]=y*h;
             }
         }
-        canvas.drawBitmapMesh(bitmap,COLS,ROWS,vertices,0,null,0,image);
+        if(left+right+Math.abs(gazeX)+Math.abs(gazeY)+upperMotion>.0001f){
+            subdivide();
+            float spacing=SECOND_X[slot]-FIRST_X[slot];
+            float vertical=Math.min(.30f,spacing*w/h);
+            // À gauche de l’image, l’œil droit du personnage.
+            eye(w,h,FIRST_X[slot],FIRST_Y[slot],spacing,vertical,right,browR,wideR,gazeX,gazeY);
+            eye(w,h,SECOND_X[slot],SECOND_Y[slot],spacing,vertical,left,browL,wideL,gazeX,gazeY);
+            nose(w,h,slot,spacing,vertical);
+            canvas.drawBitmapMesh(bitmap,DETAIL_X,DETAIL_Y,detail,0,null,0,image);
+        }else canvas.drawBitmapMesh(bitmap,COLS,ROWS,vertices,0,null,0,image);
 
         // Ancrer l'ombre sur le maillage déjà déformé, même en rotation,
         // sans créer de Paint, dégradé ou tableau à chaque image.
