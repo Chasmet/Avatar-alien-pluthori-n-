@@ -55,8 +55,8 @@ jobs:
           echo "4b7836293c6cfa92e258c7a0af8f94de8d809625e8b5b92b279f54c4f0978386  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.9.apk" | sha256sum -c -
           gh release download chk-alien-live-v0.6.44 -p CHK-Alien-Live-v0.6.44.apk -D "$RUNNER_TEMP/reference"
           echo "0f85dceb34e0210d3c4203c05518afcdbcc038f6684057cab84dfb53874f0b8e  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.44.apk" | sha256sum -c -
-          gh release download chk-alien-live-v0.6.45 -p CHK-Alien-Live-v0.6.45.apk -D "$RUNNER_TEMP/reference"
-          echo "3c98b860965b15adcb0d15b246a4255012c32986742943acf7eb52c7a9a5f26d  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.45.apk" | sha256sum -c -
+          gh release download chk-alien-live-v0.6.46 -p CHK-Alien-Live-v0.6.46.apk -D "$RUNNER_TEMP/reference"
+          echo "b7971b28fd6cf34dae69c2291421ee472ef9b5797553b757c2018da401b28549  $RUNNER_TEMP/reference/CHK-Alien-Live-v0.6.46.apk" | sha256sum -c -
       - name: Vérifier certificat, version, package et empreinte de la version stable
         run: |
           set -euo pipefail
@@ -80,7 +80,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Mettre à jour les 0.6.9, 0.6.44 et 0.6.45 et vérifier le lancement
+      - name: Mettre à jour les 0.6.9, 0.6.44 et 0.6.46 et vérifier le lancement
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 30
