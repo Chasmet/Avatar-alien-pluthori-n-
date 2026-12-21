@@ -1,6 +1,7 @@
 package fr.chk.alienlive;
 
 import android.content.Context;
+import android.content.Intent;
 import android.view.View;
 import android.widget.GridView;
 import android.widget.SeekBar;
@@ -58,5 +59,27 @@ public final class StudioTest {
         assertEquals(0f,f.mouth(.2f),.0001f);
         assertEquals(.6f,f.mouth(1f),.0001f);
         assertTrue(f.audioMouth(.15f)>0f);
+    }
+
+    @Test public void worldsCanBeSelectedWithoutChangingStoredSceneIds(){
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        int old=AlienData.scene(c);
+        try{
+            for(int index=0;index<4;index++){
+                final int pos=index;
+                Intent intent=new Intent(c,LibraryActivity.class).putExtra("scenes",true)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                try(ActivityScenario<LibraryActivity> lib=ActivityScenario.launch(intent)){
+                    lib.onActivity(a->{
+                        GridView grid=a.findViewById(R.id.gallery);
+                        assertEquals(AlienData.SCENES.length,grid.getCount());
+                        assertEquals(AlienData.SCENES[3],grid.getItemAtPosition(6));
+                        assertEquals(AlienData.SCENES[pos==3?0:8+pos],grid.getItemAtPosition(pos));
+                        grid.performItemClick(grid.getChildAt(pos),pos,grid.getItemIdAtPosition(pos));
+                    });
+                }
+                assertEquals(pos==3?0:8+pos,AlienData.scene(c));
+            }
+        }finally{AlienData.prefs(c).edit().putInt("scene",old).commit();}
     }
 }

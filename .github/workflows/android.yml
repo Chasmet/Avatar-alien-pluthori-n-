@@ -87,12 +87,12 @@ jobs:
         run: |
           python3 tools/generate_alien_hd.py
           python3 tools/verify_glb_hd.py
-      - name: Générer les 4 décors supplémentaires et tester le suivi facial
+      - name: Générer les 7 décors supplémentaires et tester le suivi facial
         shell: bash
         run: |
           set -euo pipefail
           python3 -m venv .scene-venv
-          .scene-venv/bin/python -m pip install Pillow==11.3.0 numpy==2.2.6
+          .scene-venv/bin/python -m pip install --only-binary=:all: Pillow==11.3.0 numpy==2.3.5
           .scene-venv/bin/python tools/generate_live_scenes.py
           .scene-venv/bin/python tools/verify_face_scenes.py
       - name: Verifier les fichiers sources
@@ -152,7 +152,7 @@ jobs:
           test -s app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk
           sha256sum app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk
           "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging app/build/outputs/apk/honor/release/app-honor-release-unsigned.apk | grep "package: name='fr.chk.alienlive'"
-      - name: Sauvegarder les cinq GLB HD vérifiés dans GitHub
+      - name: Sauvegarder les GLB HD et les décors vérifiés dans GitHub
         if: github.ref == 'refs/heads/main'
         shell: bash
         run: |
