@@ -88,6 +88,23 @@ public final class GlbLibraryTest {
                     assertEquals(AlienData.NAMES[0],grid.getItemAtPosition(before+2));
                 });
             }
+            // The currently selected imported model opens in the editor without
+            // camera permission. Manually positioned lips survive a UI restart.
+            FaceCalibration cal=FaceCalibration.load(c);
+            cal.setPoint(0,.37f,.70f);cal.setPoint(1,.63f,.70f);cal.setPoint(2,.50f,.53f);
+            cal.save(c);
+            try(ActivityScenario<FaceCalibrationActivity> editor=ActivityScenario.launch(FaceCalibrationActivity.class)){
+                editor.onActivity(a->{
+                    assertTrue(a.findViewById(R.id.calRigTab).isSelected());
+                    assertEquals(android.view.View.GONE,a.findViewById(R.id.calCameraSlot).getVisibility());
+                    assertEquals(android.view.View.VISIBLE,a.findViewById(R.id.calRigActions).getVisibility());
+                });
+                editor.recreate();
+                editor.onActivity(a->{
+                    assertTrue(FaceCalibration.load(a).hasRig());
+                    assertEquals(.53f,FaceCalibration.load(a).effectivePoint(2)[1],.0001f);
+                });
+            }finally{prefs.edit().remove("face_cal_v1_"+key).commit();}
             GlbCollection.delete(c,second.id);
             assertTrue(first.file.isFile());
             assertEquals(first.id,GlbCollection.selected(c).id);
